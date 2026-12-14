@@ -1,19 +1,8 @@
-import { ShieldCheck, ShoppingBag, Store } from "lucide-react";
+import { ShieldCheck, ShoppingBag } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from "@/components/ui/table";
-import { Joined, Pagination, Status, roles, type Account, type PageResult } from "../shared";
+import { Joined, roles, type Account } from "../shared";
 import { ConfirmChange } from "../user-status-button";
-
-export type Inventory = {
-  activeProducts: number;
-  inactiveProducts: number;
-  products: PageResult<{
-    id: number; name: string; price: number; stockQuantity: number; isActive: boolean;
-  }>;
-};
 
 export function RoleManagement({ user, self, hasProducts }: {
   user: Account; self: boolean; hasProducts: boolean;
@@ -23,7 +12,7 @@ export function RoleManagement({ user, self, hasProducts }: {
       <CardHeader>
         <CardTitle>Assigned roles</CardTitle>
         <CardDescription>
-          {self ? "Another administrator must change your roles." : "New access takes effect after signing in again."}
+          {self ? "Another administrator must change your roles." : "Changing roles signs this user out on all devices."}
         </CardDescription>
       </CardHeader>
       <CardContent className="divide-y">
@@ -56,7 +45,7 @@ export function AdminSection({ user }: { user: Account }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4" /> Administrator</CardTitle>
         <CardDescription>
-          {user.isActive ? "Admin access includes analytics, account management and inventory controls."
+          {user.isActive ? "Admin permissions include analytics, profile editing, granting roles, revoking sessions and moderating seller listings."
             : "The Admin role is assigned. Access is suspended while this account is inactive."}
         </CardDescription>
       </CardHeader>
@@ -70,52 +59,13 @@ export function CustomerSection({ user }: { user: Account }) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ShoppingBag className="size-4" /> Customer</CardTitle>
         <CardDescription>
-          Account registered on <Joined user={user} />. Sign-in is {user.isActive ? "enabled" : "disabled"} by account status.
+          Account registered on <Joined user={user} />. {user.isActive ? "Account active." : "Account suspended."}
+          {" "}{user.emailConfirmed ? "Email verified." : "Email verification pending."}
         </CardDescription>
       </CardHeader>
-    </Card>
-  );
-}
-
-export function VendorSection({ user, inventory }: { user: Account; inventory: Inventory }) {
-  const { products, activeProducts, inactiveProducts } = inventory;
-  return (
-    <Card id="inventory">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Store className="size-4" /> Vendor inventory</CardTitle>
-        <CardDescription>
-          {products.totalCount} products · {activeProducts} active · {inactiveProducts} inactive
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {products.items.length ? (
-          <Table aria-label="Vendor inventory">
-            <TableHeader>
-              <TableRow>
-                {["Product", "Price", "In stock", "Status", "Availability"].map((title) => (
-                  <TableHead key={title}>{title}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {products.items.map((product) => (
-                <TableRow key={product.id}>
-                  <TableCell className="min-w-32 max-w-64 wrap-anywhere whitespace-normal">{product.name}</TableCell>
-                  <TableCell>{product.price.toLocaleString("en-MY", { minimumFractionDigits: 2 })}</TableCell>
-                  <TableCell>{product.stockQuantity}</TableCell>
-                  <TableCell><Status active={product.isActive} /></TableCell>
-                  <TableCell>
-                    <ConfirmChange userId={user.id} name={product.name}
-                      change={{ kind: "product", productId: product.id, value: !product.isActive }}
-                      label={product.isActive ? "Deactivate" : "Activate"}
-                      description={`Set “${product.name}” to ${product.isActive ? "inactive" : "active"} for ${user.fullName}? Stock quantity will stay the same.`} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : <p className="text-muted-foreground">This vendor has no products yet.</p>}
-        <Pagination data={products} url={(page) => `/dashboard/users/${user.id}?page=${page}#inventory`} />
+      <CardContent className="space-y-3">
+        <a className="font-medium underline" href={`/dashboard/users/${user.id}?edit=profile#profile`}>Edit customer contact details</a>
+        <p className="text-xs text-muted-foreground">Planned · Orders, spending, refunds, reviews and customer activity</p>
       </CardContent>
     </Card>
   );

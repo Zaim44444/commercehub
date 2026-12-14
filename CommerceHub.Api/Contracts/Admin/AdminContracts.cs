@@ -14,12 +14,29 @@ public record PageResult<T>(List<T> Items, int Page, int PageSize, int TotalCoun
 }
 
 public record Account(string Id, string FullName, string? Email, bool IsActive,
-    DateTime CreatedAtUtc, string[] Roles);
+    DateTime CreatedAtUtc, string[] Roles, bool EmailConfirmed, Guid? AvatarId, string? StoreName, bool? SellingEnabled);
 
-public record InventoryItem(int Id, string Name, decimal Price, int StockQuantity, bool IsActive);
-public record Inventory(int ActiveProducts, int InactiveProducts, PageResult<InventoryItem> Products);
-public record AccountDetails(Account User, Inventory? Inventory);
-public record StatusChange([Required] bool? IsActive);
+public record ProfileChange(
+    [Required, StringLength(150)] string FullName,
+    [Required, EmailAddress, StringLength(256)] string Email,
+    [Phone, StringLength(32)] string? PhoneNumber);
+
+public record InventoryItem(int Id, string Name, decimal Price, string PriceText, int StockQuantity, bool IsActive,
+    string? Description, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, Guid? ImageId);
+public record Inventory(int ActiveProducts, int InactiveProducts, PageResult<InventoryItem> Products, StoreDetails Store);
+public record StoreDetails(string? Description, string? BusinessEmail, string? BusinessPhone, Guid? LogoId, Guid? BannerId);
+public record StoreChange([Required, StringLength(150)] string StoreName,
+    [StringLength(2000)] string? Description, [EmailAddress, StringLength(256)] string? BusinessEmail,
+    [Phone, StringLength(32)] string? BusinessPhone);
+public record ProductChange([Required] Products.CreateProductRequest Product,
+    [Required, AllowedValues("Listing issue", "Inventory correction", "Policy violation")] string Reason,
+    DateTime? PreviousUpdate);
+public record AuditItem(string AdministratorId, string UserId, string EntityType, int? ProductId,
+    string Action, string? Reason, string? Before, string? After, DateTime CreatedAtUtc);
+public record AccountDetails(Account User, Inventory? Inventory, string? PhoneNumber, DateTime? UpdatedAtUtc, List<AuditItem> History);
+public record StatusChange([Required] bool? IsActive,
+    [AllowedValues(null, "Policy violation", "Security review", "User request", "Listing issue", "Inventory correction")]
+    string? Reason = null);
 public record RoleChange([Required] bool? Assigned);
 
 public class UserQuery

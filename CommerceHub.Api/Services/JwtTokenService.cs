@@ -32,6 +32,7 @@ public class JwtTokenService(IConfiguration configuration)
                 new DateTimeOffset(now).ToUnixTimeSeconds().ToString(),
                 ClaimValueTypes.Integer64
             ),
+            new("sv", user.SessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             new("name", user.FullName)
         };
 

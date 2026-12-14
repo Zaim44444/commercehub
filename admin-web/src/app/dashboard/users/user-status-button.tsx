@@ -48,6 +48,11 @@ export function ConfirmChange({ userId, name, change, label, description }: {
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
+  const [reason, setReason] = useState("");
+  const [success, setSuccess] = useState(false);
+  const reasons = change.kind === "account" && !change.value
+    ? ["Policy violation", "Security review", "User request"]
+    : change.kind === "product" ? ["Listing issue", "Inventory correction", "Policy violation"] : [];
   const [pending, startTransition] = useTransition();
 
   function handleConfirm() {
@@ -55,7 +60,7 @@ export function ConfirmChange({ userId, name, change, label, description }: {
 
     startTransition(async () => {
       try {
-        const result = await updateAccount(userId, change);
+        const result = await updateAccount(userId, change, reasons.length ? reason : undefined);
 
         if (!result.ok) {
           setError(result.message);
@@ -63,6 +68,7 @@ export function ConfirmChange({ userId, name, change, label, description }: {
         }
 
         setOpen(false);
+        setSuccess(true);
       } catch {
         setError(
           "Unable to confirm the update. Refresh to check the account status.",
@@ -85,12 +91,15 @@ export function ConfirmChange({ userId, name, change, label, description }: {
         aria-label={`${label} ${name}`}
         onClick={() => {
           setError("");
+          setSuccess(false);
+          setReason("");
           setOpen(true);
         }}
       >
         {label}
       </Button>
 
+      {success && <span role="status" className="text-xs text-emerald-700 dark:text-emerald-300">Saved</span>}
       <AlertDialog
         open={open}
         onOpenChange={(nextOpen) => {
@@ -110,6 +119,15 @@ export function ConfirmChange({ userId, name, change, label, description }: {
             </AlertDialogDescription>
           </AlertDialogHeader>
 
+          {reasons.length > 0 && (
+            <label className="grid gap-2 text-sm">Reason
+              <select required value={reason} onChange={e => setReason(e.target.value)}
+                className="rounded-lg border bg-background p-2">
+                <option value="">Select a reason</option>
+                {reasons.map(item => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -124,7 +142,7 @@ export function ConfirmChange({ userId, name, change, label, description }: {
             <Button
               type="button"
               variant={!change.value ? "destructive" : "default"}
-              disabled={pending}
+              disabled={pending || (reasons.length > 0 && !reason)}
               onClick={handleConfirm}
             >
               {pending ? "Saving..." : label}

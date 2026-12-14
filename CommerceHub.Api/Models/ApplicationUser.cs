@@ -8,5 +8,9 @@ public class ApplicationUser : IdentityUser
 
     public bool IsActive { get; set; } = true;
 
+    public int SessionVersion { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }

@@ -11,6 +11,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
     public DbSet<Product> Products => Set<Product>();
 
+    public DbSet<AdminAudit> AdminAudits => Set<AdminAudit>();
+
+    public DbSet<VendorProfile> VendorProfiles => Set<VendorProfile>();
+    public DbSet<ManagedImage> ManagedImages => Set<ManagedImage>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         // Configure Identity first, then apply our custom settings.
@@ -98,6 +103,30 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .WithMany()
                 .HasForeignKey(token => token.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<AdminAudit>(entity =>
+        {
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.AdministratorId)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasIndex(x => new { x.UserId, x.Id });
+            entity.HasIndex(x => new { x.AdministratorId, x.Id });
+        });
+
+        builder.Entity<VendorProfile>().HasOne<ApplicationUser>().WithOne()
+            .HasForeignKey<VendorProfile>(v => v.UserId).OnDelete(DeleteBehavior.NoAction);
+
+        builder.Entity<ManagedImage>(entity =>
+        {
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.NoAction);
+            entity.HasIndex(x => new { x.UserId, x.Slot, x.ProductId }).IsUnique().HasFilter(null);
         });
 
         builder.Entity<Product>(entity =>

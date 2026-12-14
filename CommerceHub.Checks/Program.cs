@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -32,9 +34,13 @@ start.ArgumentList.Add("http://127.0.0.1:0");
 start.Environment["DOTNET_ENVIRONMENT"] = "Production";
 foreach (var (key, value) in settings) start.Environment[key.Replace(":", "__")] = value;
 
-if (!await db.Database.EnsureCreatedAsync()) throw new Exception("Expected a new database.");
+// CREATE DATABASE fails if the generated name already exists. Only clean up after successful creation.
+await db.GetService<IRelationalDatabaseCreator>().CreateAsync();
 try
 {
+    await db.Database.MigrateAsync();
+    if ((await db.Database.GetPendingMigrationsAsync()).Any()) throw new Exception("Pending migration.");
+    Console.WriteLine("PASS migration chain");
     var admin = new ApplicationUser { FullName = "Alice", Email = "alice@example.invalid" };
     var vendor = new ApplicationUser { FullName = "Bob", Email = "bob@example.invalid" };
     var customer = new ApplicationUser { FullName = "Carol", Email = "carol@example.invalid",
@@ -124,7 +130,8 @@ try
         Assert(detail.GetProperty("inventory").GetProperty("activeProducts").GetInt32() == 1);
         Assert((await Check($"users/{customer.Id}")).GetProperty("inventory").ValueKind == JsonValueKind.Null);
         await Check("users/missing", 404);
-        var disable = new { isActive = false };
+        var disable = new { isActive = false, reason = "Policy violation" };
+        await Check(path + "/status", 400, new { isActive = false });
         await Check($"users/{admin.Id.ToUpperInvariant()}/status", 400, disable);
         await Check($"users/{admin.Id}/roles/Admin", 400, new { assigned = false });
         await Check(path + "/roles/Vendor", 409, new { assigned = false });
@@ -135,6 +142,78 @@ try
         await Check(path + "/status", 400, new { });
         await Check(path + "/status", 200, disable);
         await Check(path + "/status", 200, new { isActive = true });
+
+        await Check(path + "/profile", 409, new { fullName = "Bob", email = admin.Email });
+        await Check(path + "/profile", 400, new { fullName = "", email = "invalid" });
+        await Check(path + "/profile", 200, new { fullName = "Bob", email = vendor.Email, phoneNumber = "+60123456789" });
+        Assert((await Check(path)).GetProperty("phoneNumber").GetString() == "+60123456789");
+
+        await Check(path + "/store", 200, new { storeName = "Shop", businessEmail = vendor.Email });
+        await Check($"users/{customer.Id}/store", 404, new { storeName = "Shop" });
+        await Check(path + "/selling", 200, new { isActive = false });
+        var update = (await Check(path)).GetProperty("inventory").GetProperty("products")
+            .GetProperty("items")[0].GetProperty("updatedAtUtc").GetString();
+        var edit = new { reason = "Inventory correction", previousUpdate = update,
+            product = new { name = "Item", price = "12.34", stockQuantity = "3" } };
+        await Check($"users/{customer.Id}/products/1", 404, edit);
+        await Check(path + "/products/1", 200, edit);
+        await Check(path + "/products/1", 409, edit);
+        await Check(path + "/products/1/status", 400, new { isActive = true });
+        var filtered = await Check(path + "?productSearch=Item&available=false");
+        Assert(filtered.GetProperty("inventory").GetProperty("products").GetProperty("totalCount").GetInt32() == 1);
+
+        async Task Upload(string endpoint, byte[]? bytes, int expected)
+        {
+            using var body = new MultipartFormDataContent();
+            if (bytes == null) body.Add(new StringContent("true"), "remove");
+            else
+            {
+                var part = new ByteArrayContent(bytes);
+                part.Headers.ContentType = new("image/png");
+                body.Add(part, "file", "test.png");
+            }
+            using var response = await client.PostAsync(endpoint, body);
+            if ((int)response.StatusCode != expected) throw new Exception($"Upload returned {response.StatusCode}");
+            Console.WriteLine($"PASS {expected} {endpoint}");
+        }
+        var imagePath = path + "/images/avatar";
+        await Upload(imagePath, [1, 2, 3], 400);
+        await Upload(imagePath, new byte[768 * 1024 + 1], 400);
+        using var pixels = new SkiaSharp.SKBitmap(5, 5);
+        using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        await Upload(imagePath, png.ToArray(), 200);
+        var imageId = (await Check(path)).GetProperty("user").GetProperty("avatarId").GetString();
+        Assert((await client.GetAsync("images/" + imageId)).IsSuccessStatusCode);
+        await Upload(imagePath, png.ToArray(), 200);
+        await Check("images/" + imageId, 404);
+        await Upload(imagePath, null, 200);
+
+        await db.Entry(vendor).ReloadAsync();
+        Login(vendor, "Vendor");
+        await Check(path + "/roles/Admin", 403, new { assigned = true });
+        await Check("images/" + imageId, 403);
+        var sellerProduct = new { name = "Mobile", price = 10, stockQuantity = 1 };
+        using var blocked = await client.PostAsJsonAsync("/api/vendor/products", sellerProduct);
+        Assert((int)blocked.StatusCode == 403);
+        var catalog = await Check("/api/vendor/products");
+        Assert(catalog.GetProperty("items")[0].GetProperty("price").GetDecimal() == 12.34m);
+        Login(admin, "Admin");
+        await Check(path + "/selling", 200, new { isActive = true });
+        await Check(path + "/sessions", 200, new { });
+        Login(vendor, "Vendor");
+        await Check("/api/auth/me", 401);
+        await db.Entry(vendor).ReloadAsync();
+        Login(vendor, "Vendor");
+        using var allowed = await client.PostAsJsonAsync("/api/vendor/products", sellerProduct);
+        Assert((int)allowed.StatusCode == 201);
+        Login(admin, "Admin");
+        var records = await db.AdminAudits.AsNoTracking().ToListAsync();
+        Assert(records.All(x => x.AdministratorId == admin.Id));
+        Assert(records.Any(x => x.Action == "Account suspended" && x.Reason == "Policy violation"));
+        Assert(records.Count(x => x.Action == "Listing edited" && x.ProductId == 1 && x.After!.Contains("12.34")) == 1);
+        Assert(!JsonSerializer.Serialize(records).Contains("@example"));
+        Assert((await Check(path)).GetProperty("history").GetArrayLength() > 0);
+        Console.WriteLine("PASS audit, session revocation, seller access and mobile compatibility");
 
         if (args.Contains("--browser"))
         {

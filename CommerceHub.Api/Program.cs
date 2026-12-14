@@ -111,7 +111,10 @@ builder.Services
 
                 var user = await users.FindByIdAsync(userId);
 
-                if (user is null || !user.IsActive)
+                // Existing tokens belong to version zero.
+                var version = context.Principal?.FindFirst("sv")?.Value ?? "0";
+                if (user is null || !user.IsActive ||
+                    version != user.SessionVersion.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 {
                     context.Fail("Invalid account.");
                 }
@@ -171,38 +174,18 @@ if (app.Environment.IsDevelopment())
         }
     }
 
-    var testEmail = "zaim@example.com";
-
-    var testUser = await userManager.FindByEmailAsync(testEmail);
-
-    if (testUser is null)
+    // Bootstrap once. A restart must never restore a revoked role.
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    if (!await (from m in db.UserRoles join r in db.Roles on m.RoleId equals r.Id
+                where r.NormalizedName == "ADMIN" select m).AnyAsync())
     {
-        throw new InvalidOperationException(
-            "Test account was not found. Check testEmail."
-        );
-    }
-
-    // Grant both roles, keeping any existing roles.
-    foreach (var roleName in new[] { "Vendor", "Admin" })
-    {
-        if (await userManager.IsInRoleAsync(testUser, roleName))
+        var testUser = await userManager.FindByEmailAsync("zaim@example.com")
+            ?? throw new InvalidOperationException("Development bootstrap account not found.");
+        foreach (var roleName in new[] { "Vendor", "Admin" })
         {
-            continue;
-        }
-
-        var result = await userManager.AddToRoleAsync(
-            testUser,
-            roleName
-        );
-
-        if (!result.Succeeded)
-        {
-            throw new InvalidOperationException(
-                string.Join(
-                    "; ",
-                    result.Errors.Select(error => error.Description)
-                )
-            );
+            if (await userManager.IsInRoleAsync(testUser, roleName)) continue;
+            var result = await userManager.AddToRoleAsync(testUser, roleName);
+            if (!result.Succeeded) throw new InvalidOperationException("Development bootstrap failed.");
         }
     }
 }

@@ -76,6 +76,9 @@ public class VendorProductsController(
             return Forbid();
         }
 
+        if (await db.VendorProfiles.AnyAsync(v => v.UserId == vendorId && !v.SellingEnabled, cancellationToken))
+            return Forbid();
+
         var product = new Product
         {
             VendorId = vendorId,

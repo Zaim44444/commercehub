@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -8,6 +9,10 @@ export type Account = {
   id: string;
   fullName: string;
   email: string | null;
+  emailConfirmed: boolean;
+  storeName: string | null;
+  sellingEnabled: boolean | null;
+  avatarId: string | null;
   roles: string[];
   isActive: boolean;
   createdAtUtc: string;
@@ -81,4 +86,12 @@ export function Pagination({ data, url }: { data: PageResult<unknown>; url: (pag
       )}
     </nav>
   );
+}
+
+
+export function Avatar({ user }: { user: Account }) {
+  if (user.avatarId) return <Image unoptimized alt="" width={40} height={40}
+    src={"/dashboard/images/" + user.avatarId} className="size-10 shrink-0 rounded-full object-cover" />;
+  const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
+  return <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-indigo-500/10 text-sm font-semibold text-indigo-700 dark:text-indigo-300">{initials}</span>;
 }
