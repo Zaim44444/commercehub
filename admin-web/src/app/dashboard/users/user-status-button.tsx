@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-import { updateUserStatus } from "./actions";
+import { updateAccount, type Change } from "./actions";
 
 type Props = {
   userId: string;
@@ -28,18 +28,34 @@ export function UserStatusButton({
   isActive,
   isCurrentUser,
 }: Props) {
+  if (isCurrentUser) return <span className="text-sm text-muted-foreground">Your account</span>;
+  return (
+    <ConfirmChange userId={userId} name={fullName}
+      change={{ kind: "account", value: !isActive }}
+      label={isActive ? "Deactivate" : "Activate"}
+      description={isActive
+        ? `${fullName} will lose access to protected features. You can reactivate this account later.`
+        : `${fullName} will be allowed to sign in again.`} />
+  );
+}
+
+export function ConfirmChange({ userId, name, change, label, description }: {
+  userId: string;
+  name: string;
+  change: Change;
+  label: string;
+  description: string;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
-
-  const action = isActive ? "Deactivate" : "Activate";
 
   function handleConfirm() {
     setError("");
 
     startTransition(async () => {
       try {
-        const result = await updateUserStatus(userId, !isActive);
+        const result = await updateAccount(userId, change);
 
         if (!result.ok) {
           setError(result.message);
@@ -55,14 +71,6 @@ export function UserStatusButton({
     });
   }
 
-  if (isCurrentUser) {
-    return (
-      <span className="text-sm text-muted-foreground">
-        Your account
-      </span>
-    );
-  }
-
   return (
     <>
       <Button
@@ -70,17 +78,17 @@ export function UserStatusButton({
         size="sm"
         variant="outline"
         className={
-          isActive
-            ? "text-red-600 hover:text-red-700"
-            : "text-emerald-700 hover:text-emerald-800"
+          !change.value
+            ? "text-red-700 dark:text-red-300"
+            : "text-emerald-700 dark:text-emerald-300"
         }
-        aria-label={`${action} ${fullName}`}
+        aria-label={`${label} ${name}`}
         onClick={() => {
           setError("");
           setOpen(true);
         }}
       >
-        {action}
+        {label}
       </Button>
 
       <AlertDialog
@@ -94,13 +102,11 @@ export function UserStatusButton({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {action} account?
+              {label}?
             </AlertDialogTitle>
 
             <AlertDialogDescription>
-              {isActive
-                ? `${fullName} will lose access to protected features. You can reactivate this account later.`
-                : `${fullName} will be allowed to sign in again.`}
+              {description}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -117,11 +123,11 @@ export function UserStatusButton({
 
             <Button
               type="button"
-              variant={isActive ? "destructive" : "default"}
+              variant={!change.value ? "destructive" : "default"}
               disabled={pending}
               onClick={handleConfirm}
             >
-              {pending ? "Saving..." : `${action} account`}
+              {pending ? "Saving..." : label}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

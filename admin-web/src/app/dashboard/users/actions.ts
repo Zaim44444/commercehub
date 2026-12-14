@@ -13,26 +13,37 @@ type StatusResult =
   | { ok: true }
   | { ok: false; message: string };
 
-export async function updateUserStatus(
+export type Change =
+  | { kind: "account"; value: boolean }
+  | { kind: "role"; role: string; value: boolean }
+  | { kind: "product"; productId: number; value: boolean };
+
+export async function updateAccount(
   userId: string,
-  isActive: boolean,
+  change: Change,
 ): Promise<StatusResult> {
   const admin = await requireAdmin();
 
-  if (
-    typeof userId !== "string" ||
-    !userId.trim() ||
-    userId.length > 128 ||
-    typeof isActive !== "boolean"
-  ) {
-    return { ok: false, message: "Invalid account status request." };
-  }
+  const invalid = { ok: false, message: "Invalid change." } as const;
+  if (typeof userId !== "string" || !/^[a-zA-Z0-9_-]{1,450}$/.test(userId)
+    || typeof change?.value !== "boolean") return invalid;
 
-  if (userId === admin.id && !isActive) {
-    return {
-      ok: false,
-      message: "You cannot deactivate your own account.",
-    };
+  let path: string;
+  switch (change.kind) {
+    case "account":
+      if (userId === admin.id) return invalid;
+      path = "status";
+      break;
+    case "role":
+      if (userId === admin.id || !["Admin", "Vendor", "Customer"].includes(change.role)) return invalid;
+      path = `roles/${change.role}`;
+      break;
+    case "product":
+      if (!Number.isSafeInteger(change.productId) || change.productId < 1) return invalid;
+      path = `products/${change.productId}/status`;
+      break;
+    default:
+      return invalid;
   }
 
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -42,14 +53,14 @@ export async function updateUserStatus(
   }
 
   const response = await fetch(
-    `${getApiUrl()}/api/admin/users/${encodeURIComponent(userId)}/status`,
+    `${getApiUrl()}/api/admin/users/${encodeURIComponent(userId)}/${path}`,
     {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ isActive }),
+      body: JSON.stringify(change.kind === "role" ? { assigned: change.value } : { isActive: change.value }),
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     },
@@ -64,11 +75,11 @@ export async function updateUserStatus(
 
   if (!response.ok) {
     const messages: Record<number, string> = {
-      400: "This account status change is not allowed.",
+      400: "This change is not allowed.",
       401: "Your session has expired. Please sign in again.",
-      403: "You do not have permission to change account status.",
-      404: "This account no longer exists. Refresh the page.",
-      409: "This account changed. Refresh and try again.",
+      403: "You do not have permission to make this change.",
+      404: "This record no longer exists. Refresh the page.",
+      409: "Conflict. Keep at least one role and retain Vendor for accounts with products. Refresh and try again.",
     };
 
     return {
@@ -79,7 +90,7 @@ export async function updateUserStatus(
     };
   }
 
-  revalidatePath("/dashboard/users");
+  revalidatePath("/dashboard", "layout");
 
   return { ok: true };
 }

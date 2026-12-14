@@ -1,212 +1,163 @@
 using System.ComponentModel.DataAnnotations;
-using System.IdentityModel.Tokens.Jwt;
+using CommerceHub.Api.Contracts.Admin;
 using CommerceHub.Api.Data;
 using CommerceHub.Api.Models;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CommerceHub.Api.Controllers;
 
-[ApiController]
-[Authorize(Roles = "Admin")]
 [Route("api/admin/users")]
 public class AdminUsersController(
-    ApplicationDbContext db,
-    UserManager<ApplicationUser> userManager
-) : ControllerBase
+    ApplicationDbContext db, UserManager<ApplicationUser> userManager
+) : AdminControllerBase(db)
 {
-    [HttpGet]
-    public async Task<IActionResult> Index(
-        [FromQuery, Range(1, 1_000_000)] int page = 1,
-        [FromQuery, Range(1, 100)] int pageSize = 20,
-        [FromQuery, StringLength(100)] string? search = null,
-        CancellationToken cancellationToken = default
-    )
+    private IQueryable<string> Members(string role)
     {
-        // Confirm the account still has Admin access in the database.
-        var currentUserId = User.FindFirst(
-            JwtRegisteredClaimNames.Sub
-        )?.Value;
-
-        if (string.IsNullOrWhiteSpace(currentUserId))
-        {
-            return Unauthorized();
-        }
-
-        var currentUser = await userManager.FindByIdAsync(currentUserId);
-
-        if (currentUser is null || !currentUser.IsActive)
-        {
-            return Unauthorized();
-        }
-
-        if (!await userManager.IsInRoleAsync(currentUser, "Admin"))
-        {
-            return Forbid();
-        }
-
-        var query = db.Users.AsNoTracking();
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-
-            query = query.Where(user =>
-                user.FullName.Contains(term)
-                || (user.Email != null && user.Email.Contains(term))
-            );
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
-
-        var users = await query
-            .OrderByDescending(user => user.CreatedAtUtc)
-            .ThenBy(user => user.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(user => new
-            {
-                user.Id,
-                user.FullName,
-                user.Email,
-                user.IsActive,
-                user.CreatedAtUtc
-            })
-            .ToListAsync(cancellationToken);
-
-        var userIds = users.Select(user => user.Id).ToArray();
-
-        // Fetch roles for this page together.
-        var roleRows = await (
-            from userRole in db.Set<IdentityUserRole<string>>()
-            join role in db.Set<IdentityRole>()
-                on userRole.RoleId equals role.Id
-            where userIds.Contains(userRole.UserId)
-            select new
-            {
-                userRole.UserId,
-                RoleName = role.Name
-            }
-        ).ToListAsync(cancellationToken);
-
-        var rolesByUser = roleRows.ToLookup(
-            row => row.UserId,
-            row => row.RoleName
-        );
-
-        var items = users.Select(user => new
-        {
-            user.Id,
-            user.FullName,
-            user.Email,
-            user.IsActive,
-            user.CreatedAtUtc,
-            roles = rolesByUser[user.Id]
-                .Where(role => role != null)
-                .OrderBy(role => role)
-                .ToArray()
-        });
-
-        return Ok(new
-        {
-            items,
-            page,
-            pageSize,
-            totalCount,
-            totalPages = (int)Math.Ceiling(
-                totalCount / (double)pageSize
-            )
-        });
+        var normalized = role.ToUpperInvariant();
+        return from membership in Db.UserRoles
+               join item in Db.Roles on membership.RoleId equals item.Id
+               where item.NormalizedName == normalized
+               select membership.UserId;
     }
 
-    public sealed class UpdateStatusRequest
+    // Project only public account fields and all assigned roles in one query.
+    private IQueryable<Account> Accounts(IQueryable<ApplicationUser> users) =>
+        users.Select(u => new Account(u.Id, u.FullName, u.Email, u.IsActive,
+            DateTime.SpecifyKind(u.CreatedAtUtc, DateTimeKind.Utc),
+            (from membership in Db.UserRoles
+             join role in Db.Roles on membership.RoleId equals role.Id
+             where membership.UserId == u.Id && role.Name != null
+             orderby role.Name
+             select role.Name!).ToArray()));
+
+    [HttpGet]
+    public async Task<IActionResult> Index([FromQuery] UserQuery query, CancellationToken ct)
     {
-        [Required]
-        public bool? IsActive { get; init; }
+        var users = Db.Users.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim();
+            users = users.Where(u => u.FullName.Contains(term)
+                || (u.Email != null && u.Email.Contains(term)));
+        }
+
+        if (query.IsActive is bool active)
+            users = users.Where(u => u.IsActive == active);
+
+        if (query.Role != null)
+        {
+            var members = Members(query.Role);
+            users = users.Where(u => members.Contains(u.Id));
+        }
+
+        var total = await users.CountAsync(ct);
+        var ordered = query.Sort switch
+        {
+            "name" => users.OrderBy(u => u.FullName),
+            "nameDesc" => users.OrderByDescending(u => u.FullName),
+            "oldest" => users.OrderBy(u => u.CreatedAtUtc),
+            _ => users.OrderByDescending(u => u.CreatedAtUtc)
+        };
+
+        var page = ordered.ThenBy(u => u.Id)
+            .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize);
+
+        return Ok(new PageResult<Account>(await Accounts(page).ToListAsync(ct),
+            query.Page, query.PageSize, total));
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> Details([StringLength(450)] string id,
+        [FromQuery, Range(1, 1_000_000)] int page = 1, CancellationToken ct = default)
+    {
+        var user = await Accounts(Db.Users.AsNoTracking().Where(u => u.Id == id))
+            .SingleOrDefaultAsync(ct);
+        if (user == null) return NotFound();
+
+        Inventory? inventory = null;
+        if (user.Roles.Contains("Vendor"))
+        {
+            const int size = 10;
+            var products = Db.Products.AsNoTracking().Where(p => p.VendorId == user.Id);
+            var counts = await products.GroupBy(p => p.IsActive)
+                .Select(g => new { Active = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(row => row.Active, row => row.Count, ct);
+            var items = await products.OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Id)
+                .Skip((page - 1) * size).Take(size)
+                .Select(p => new InventoryItem(p.Id, p.Name, p.Price, p.StockQuantity, p.IsActive))
+                .ToListAsync(ct);
+
+            inventory = new Inventory(counts.GetValueOrDefault(true), counts.GetValueOrDefault(false),
+                new PageResult<InventoryItem>(items, page, size, counts.Values.Sum()));
+        }
+
+        return Ok(new AccountDetails(user, inventory));
     }
 
     [HttpPatch("{id}/status")]
-    public async Task<IActionResult> UpdateStatus(
-        string id,
-        [FromBody] UpdateStatusRequest request
-    )
+    public async Task<IActionResult> UpdateStatus([StringLength(450)] string id,
+        [FromBody] StatusChange request)
     {
-        var currentUserId = User.FindFirst(
-            JwtRegisteredClaimNames.Sub
-        )?.Value;
-
-        if (string.IsNullOrWhiteSpace(currentUserId))
-        {
-            return Unauthorized();
-        }
-
-        var currentUser = await userManager.FindByIdAsync(currentUserId);
-
-        if (currentUser is null || !currentUser.IsActive)
-        {
-            return Unauthorized();
-        }
-
-        if (!await userManager.IsInRoleAsync(currentUser, "Admin"))
-        {
-            return Forbid();
-        }
-
-        if (request.IsActive is not bool isActive)
-        {
-            return BadRequest(new
-            {
-                message = "IsActive is required."
-            });
-        }
-
-        if (id == currentUserId && !isActive)
-        {
-            return BadRequest(new
-            {
-                message = "You cannot deactivate your own account."
-            });
-        }
-
         var user = await userManager.FindByIdAsync(id);
+        if (user == null) return NotFound();
+        // Compare canonical database IDs, since SQL Server may ignore casing.
+        if (user.Id == AdminId && request.IsActive == false)
+            return BadRequest(new { message = "You cannot deactivate your own account." });
 
-        if (user is null)
+        if (user.IsActive != request.IsActive)
         {
-            return NotFound(new
-            {
-                message = "Account was not found."
-            });
-        }
-
-        if (user.IsActive == isActive)
-        {
-            return Ok(new { user.Id, user.IsActive });
-        }
-
-        user.IsActive = isActive;
-
-        var result = await userManager.UpdateAsync(user);
-
-        if (!result.Succeeded)
-        {
-            if (result.Errors.Any(error => error.Code == "ConcurrencyFailure"))
-            {
-                return Conflict(new
-                {
-                    message = "This account changed. Refresh and try again."
-                });
-            }
-
-            return Problem(
-                statusCode: 500,
-                detail: "Account status could not be updated."
-            );
+            user.IsActive = request.IsActive!.Value;
+            var result = await userManager.UpdateAsync(user);
+            if (!result.Succeeded) return Conflict();
         }
 
         return Ok(new { user.Id, user.IsActive });
     }
 
-    
+    [HttpPatch("{id}/roles/{role}")]
+    public async Task<IActionResult> ChangeRole([StringLength(450)] string id,
+        [AllowedValues("Admin", "Vendor", "Customer")] string role,
+        [FromBody] RoleChange request, CancellationToken ct)
+    {
+        var user = await userManager.FindByIdAsync(id);
+        if (user == null) return NotFound();
+        if (user.Id == AdminId) return BadRequest(new { message = "You cannot edit your own roles." });
+
+        var roles = await userManager.GetRolesAsync(user);
+        if (roles.Contains(role) != request.Assigned)
+        {
+            if (request.Assigned == false && (roles.Count <= 1 ||
+                (role == "Vendor" && await Db.Products.AnyAsync(p => p.VendorId == user.Id, ct))))
+                return Conflict(new { message = "Keep at least one role and retain vendors with inventory." });
+
+            if (!await Db.Roles.AnyAsync(r => r.Name == role, ct)) return NotFound();
+            var result = request.Assigned == true
+                ? await userManager.AddToRoleAsync(user, role)
+                : await userManager.RemoveFromRoleAsync(user, role);
+            if (!result.Succeeded) return Conflict();
+        }
+
+        return Ok(new { user.Id, role, request.Assigned });
+    }
+
+    [HttpPatch("{id}/products/{productId:int}/status")]
+    public async Task<IActionResult> ProductStatus([StringLength(450)] string id,
+        [Range(1, int.MaxValue)] int productId, [FromBody] StatusChange request,
+        CancellationToken ct)
+    {
+        var vendors = Members("Vendor");
+        var product = await Db.Products.SingleOrDefaultAsync(p => p.Id == productId
+            && p.VendorId == id && vendors.Contains(p.VendorId), ct);
+        if (product == null) return NotFound();
+
+        if (product.IsActive != request.IsActive)
+        {
+            product.IsActive = request.IsActive!.Value;
+            product.UpdatedAtUtc = DateTime.UtcNow;
+            await Db.SaveChangesAsync(ct);
+        }
+        return Ok(new { product.Id, product.IsActive });
+    }
 }

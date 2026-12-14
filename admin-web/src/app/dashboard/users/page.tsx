@@ -1,336 +1,115 @@
+import { Search } from "lucide-react";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-
+import { adminGet } from "@/lib/admin-api";
+import { requireAdmin } from "@/lib/auth";
 import {
-  getApiUrl,
-  requireAdmin,
-  SESSION_COOKIE,
-} from "@/lib/auth";
+  Joined, ManageStatus, Pagination, RoleBadges, Status, pageNumber, roles,
+  type Account, type PageResult,
+} from "./shared";
 
-import { UserStatusButton } from "./user-status-button";
-
-type User = {
-  id: string;
-  fullName: string;
-  email: string | null;
-  roles: string[];
-  isActive: boolean;
-  createdAtUtc: string;
+const sorts = {
+  newest: "Newest first", oldest: "Oldest first", name: "Name A–Z", nameDesc: "Name Z–A",
 };
+const selectStyle = "h-9 rounded-lg border bg-background px-2 text-sm";
 
-type UsersResponse = {
-  items: User[];
-  page: number;
-  pageSize: number;
-  totalCount: number;
-  totalPages: number;
-};
-
-type PageProps = {
-  searchParams: Promise<{
-    search?: string | string[];
-    page?: string | string[];
-  }>;
-};
-
-export default async function UsersPage({ searchParams }: PageProps) {
-  const admin = await requireAdmin();
-
+export default async function UsersPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await searchParams;
+  const page = pageNumber(params.page);
+  const search = typeof params.search === "string" ? params.search.trim().slice(0, 100) : "";
+  const role = roles.find((r) => r === params.role) ?? "";
+  const status = params.isActive === "true" || params.isActive === "false" ? params.isActive : "";
+  const sort = typeof params.sort === "string" && Object.hasOwn(sorts, params.sort) ? params.sort : "newest";
+  const query = new URLSearchParams({ sort });
+  if (search) query.set("search", search);
+  if (role) query.set("role", role);
+  if (status) query.set("isActive", status);
 
-  const search =
-    typeof params.search === "string"
-      ? params.search.trim().slice(0, 100)
-      : "";
-
-  const requestedPage =
-    typeof params.page === "string" ? Number(params.page) : 1;
-
-  const page =
-    Number.isInteger(requestedPage) &&
-    requestedPage >= 1 &&
-    requestedPage <= 1_000_000
-      ? requestedPage
-      : 1;
-
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-
-  if (!token) {
-    redirect("/login");
-  }
-
-  function pageUrl(targetPage: number) {
-    const query = new URLSearchParams({
-      page: String(targetPage),
-    });
-
-    if (search) {
-      query.set("search", search);
-    }
-
-    return `/dashboard/users?${query.toString()}`;
-  }
-
-  const query = new URLSearchParams({
-    page: String(page),
-    pageSize: "20",
-  });
-
-  if (search) {
-    query.set("search", search);
-  }
-
-  const response = await fetch(
-    `${getApiUrl()}/api/admin/users?${query.toString()}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    },
-  ).catch(() => null);
-
-  if (response?.status === 401) {
-    redirect("/login");
-  }
-
-  if (response?.status === 403) {
-    return (
-      <p role="alert" className="text-destructive">
-        You do not have permission to view users. Try signing in again.
-      </p>
-    );
-  }
-
-  if (!response?.ok) {
-    return (
-      <div className="rounded-xl border bg-card p-6">
-        <h1 className="text-xl font-semibold">Unable to load users</h1>
-
-        <p role="alert" className="mt-2 text-sm text-muted-foreground">
-          Check that the backend is running, then try again.
-        </p>
-
-        <Link
-          href={pageUrl(page)}
-          className="mt-4 inline-block text-sm font-medium underline"
-        >
-          Try again
-        </Link>
-      </div>
-    );
-  }
-
-  const data: UsersResponse = await response.json();
-
-  // Handle links to pages that no longer exist.
-  const lastPage = Math.max(1, data.totalPages);
-
-  if (page > lastPage) {
-    redirect(pageUrl(lastPage));
-  }
-
-  const firstItem =
-    data.items.length > 0 ? (data.page - 1) * data.pageSize + 1 : 0;
-
-  const lastItem =
-    data.items.length > 0 ? firstItem + data.items.length - 1 : 0;
-
-  const navigationClass =
-    "inline-flex items-center justify-center rounded-lg border " +
-    "bg-background px-4 py-2 text-sm font-medium hover:bg-muted";
-
-  const dateFormatter = new Intl.DateTimeFormat("en-MY", {
-    dateStyle: "medium",
-    timeZone: "Asia/Kuala_Lumpur",
-  });
+  const url = (n: number) => `/dashboard/users?${query}&page=${n}`;
+  const [admin, data] = await Promise.all([
+    requireAdmin(), adminGet<PageResult<Account>>(`users?${query}&page=${page}`),
+  ]);
+  if (page > Math.max(1, data.totalPages)) redirect(url(Math.max(1, data.totalPages)));
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Users</h1>
-
-          <p className="mt-2 text-muted-foreground">
-            Manage customer, vendor, and administrator accounts.
-          </p>
-        </div>
-
-        <Badge variant="secondary">
-          {data.totalCount} users
-        </Badge>
-      </div>
-
-      <section className="overflow-hidden rounded-xl border bg-card shadow-md">
-        <form
-          action="/dashboard/users"
-          method="get"
-          className="flex flex-wrap items-center gap-3 border-b p-4"
-        >
-          <label htmlFor="user-search" className="sr-only">
-            Search users by name or email
-          </label>
-
-          <Input
-            key={search}
-            id="user-search"
-            name="search"
-            defaultValue={search}
-            maxLength={100}
-            placeholder="Search name or email..."
-            className="w-full sm:max-w-sm"
-          />
-
-          <Button type="submit">Search</Button>
-
-          {search && (
-            <Link
-              href="/dashboard/users"
-              className="text-sm text-muted-foreground hover:text-foreground"
-            >
-              Clear
-            </Link>
-          )}
+      <header>
+        <h1 className="text-3xl font-bold tracking-tight">Users</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Manage account access, roles and vendor inventory.</p>
+      </header>
+      <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
+        <form key={query.toString()} action="/dashboard/users" className="flex flex-wrap items-center gap-3 border-b p-4">
+          <div className="relative min-w-44 flex-1">
+            <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+            <Input name="search" defaultValue={search} maxLength={100} aria-label="Name or email"
+              placeholder="Name or email" className="h-9 pl-9" />
+          </div>
+          <select name="role" aria-label="Role" defaultValue={role} className={selectStyle}>
+            <option value="">All roles</option>
+            {roles.map((r) => <option key={r}>{r}</option>)}
+          </select>
+          <select name="isActive" aria-label="Account status" defaultValue={status} className={selectStyle}>
+            <option value="">All statuses</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+          <select name="sort" aria-label="Sort by" defaultValue={sort} className={selectStyle}>
+            {Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <Button type="submit" className="h-9 bg-indigo-600 text-white hover:bg-indigo-700">Apply</Button>
+          <Link href="/dashboard/users" className="text-sm hover:underline">Clear filters</Link>
         </form>
 
-        <Table>
-          <TableCaption className="sr-only">
-            Registered CommerceHub accounts
-          </TableCaption>
-
-          <TableHeader>
+        <p className="px-5 py-3 text-sm font-medium">{data.totalCount.toLocaleString("en-MY")} accounts</p>
+        <Table aria-label="User accounts">
+          <TableHeader className="bg-muted/60">
             <TableRow>
-              <TableHead className="pl-4">Name</TableHead>
-              <TableHead>Email</TableHead>
+              <TableHead className="pl-5">Account</TableHead>
               <TableHead>Roles</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="pr-4">Joined</TableHead>
-              <TableHead className="pr-4 text-right">Actions</TableHead>
+              <TableHead>Registered</TableHead>
+              <TableHead className="pr-5 text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
-
           <TableBody>
-            {data.items.length === 0 ? (
+            {!data.items.length && (
               <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="h-32 text-center text-muted-foreground"
-                >
-                  {search
-                    ? "No users match your search."
-                    : "No registered users yet."}
+                <TableCell colSpan={5} className="h-32 text-center text-muted-foreground">
+                  {search || role || status ? "No accounts match these filters." : "No registered accounts yet."}
                 </TableCell>
               </TableRow>
-            ) : (
-              data.items.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="pl-4 font-medium">
-                    {user.fullName}
-                  </TableCell>
-
-                  <TableCell className="text-muted-foreground">
-                    {user.email || "—"}
-                  </TableCell>
-
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {user.roles.length > 0
-                        ? user.roles.map((role) => (
-                            <Badge key={role} variant="outline">
-                              {role}
-                            </Badge>
-                          ))
-                        : "—"}
-                    </div>
-                  </TableCell>
-
-                  <TableCell>
-                    <Badge
-                      variant="outline"
-                      className={
-                        user.isActive
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                          : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"
-                      }
-                    >
-                      {user.isActive ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-
-                  <TableCell className="pr-4 text-muted-foreground">
-                    {dateFormatter.format(new Date(user.createdAtUtc))}
-                  </TableCell>
-
-                  <TableCell className="pr-4 text-right">
-                    <UserStatusButton
-                        userId={user.id}
-                        fullName={user.fullName}
-                        isActive={user.isActive}
-                        isCurrentUser={user.id === admin.id}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))
             )}
+            {data.items.map((user) => (
+              <TableRow key={user.id}>
+                <TableCell className="min-w-40 max-w-64 py-4 pl-5 wrap-anywhere whitespace-normal">
+                  <p className="font-medium">{user.fullName}</p>
+                  <p className="text-xs text-muted-foreground">{user.email || "No email"}</p>
+                </TableCell>
+                <TableCell><RoleBadges user={user} /></TableCell>
+                <TableCell><Status active={user.isActive} /></TableCell>
+                <TableCell><Joined user={user} /></TableCell>
+                <TableCell className="pr-5">
+                  <div className="flex items-center justify-end gap-2">
+                    <Link href={`/dashboard/users/${encodeURIComponent(user.id)}`}
+                      className={buttonVariants({ size: "sm", variant: "ghost" })}
+                      aria-label={`View details for ${user.fullName}`}>View details</Link>
+                    <ManageStatus user={user} adminId={admin.id} />
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
+        <Pagination data={data} url={url} />
       </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Showing {firstItem}–{lastItem} of {data.totalCount} users
-        </p>
-
-        <nav
-          aria-label="User pagination"
-          className="flex items-center gap-3"
-        >
-          {data.page > 1 ? (
-            <Link
-              href={pageUrl(data.page - 1)}
-              className={navigationClass}
-            >
-              Previous
-            </Link>
-          ) : (
-            <Button variant="outline" disabled>
-              Previous
-            </Button>
-          )}
-
-          <span className="text-sm text-muted-foreground">
-            Page {data.page} of {lastPage}
-          </span>
-
-          {data.page < data.totalPages ? (
-            <Link
-              href={pageUrl(data.page + 1)}
-              className={navigationClass}
-            >
-              Next
-            </Link>
-          ) : (
-            <Button variant="outline" disabled>
-              Next
-            </Button>
-          )}
-        </nav>
-      </div>
     </div>
   );
 }
