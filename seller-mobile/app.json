@@ -33,6 +33,11 @@
           "imageWidth": 76
         }
       ],
+      ["expo-image-picker", {
+        "photosPermission": "Choose photos for your products, profile and store.",
+        "cameraPermission": "Take photos for your products, profile and store.",
+        "microphonePermission": false
+      }],
       "expo-secure-store",
       "expo-font"
     ],

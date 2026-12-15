@@ -100,7 +100,7 @@ public class AdminUsersController(
                 .Skip((page - 1) * size).Take(size)
                 .Select(p => new InventoryItem(p.Id, p.Name, p.Price,
                     p.Price.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
-                    p.StockQuantity, p.IsActive, p.Description, p.CreatedAtUtc, p.UpdatedAtUtc,
+                    p.StockQuantity, p.IsActive, p.IsSuspended, p.IsArchived, p.Description, p.CreatedAtUtc, p.UpdatedAtUtc,
                     Db.ManagedImages.Where(i => i.ProductId == p.Id && i.UserId == user.Id)
                         .Select(i => (Guid?)i.Id).FirstOrDefault()))
                 .ToListAsync(ct);
@@ -248,11 +248,14 @@ public class AdminUsersController(
 
         if (request.Reason is not ("Listing issue" or "Inventory correction" or "Policy violation"))
             return BadRequest();
-        if (product.IsActive != request.IsActive)
+        if (product.IsActive != request.IsActive || product.IsSuspended != !request.IsActive!.Value)
         {
-            Audit(product.VendorId, "Listing availability changed", "Product", product.IsActive.ToString(),
-                request.IsActive.ToString(), request.Reason, product.Id);
+            Audit(product.VendorId, "Listing availability changed", "Product",
+                product.IsSuspended ? "Suspended" : product.IsArchived ? "Archived" : product.IsActive ? "Active" : "Inactive",
+                request.IsActive == true ? "Active" : "Suspended", request.Reason, product.Id);
             product.IsActive = request.IsActive!.Value;
+            product.IsSuspended = !product.IsActive;
+            if (product.IsActive) product.IsArchived = false;
             product.UpdatedAtUtc = DateTime.UtcNow;
             await Db.SaveChangesAsync(ct);
         }

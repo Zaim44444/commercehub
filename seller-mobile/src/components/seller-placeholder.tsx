@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Button, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BottomTabInset } from '@/constants/theme';
@@ -17,6 +18,7 @@ export default function SellerPlaceholder({ title, description }: Props) {
       <View style={styles.content}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.description}>{description}</Text>
+      {router.canGoBack() && <Button title="Go back" color="#116553" onPress={() => router.back()} />}
       </View>
     </SafeAreaView>
   );

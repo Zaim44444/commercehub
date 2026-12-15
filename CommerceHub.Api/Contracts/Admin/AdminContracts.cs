@@ -21,7 +21,7 @@ public record ProfileChange(
     [Required, EmailAddress, StringLength(256)] string Email,
     [Phone, StringLength(32)] string? PhoneNumber);
 
-public record InventoryItem(int Id, string Name, decimal Price, string PriceText, int StockQuantity, bool IsActive,
+public record InventoryItem(int Id, string Name, decimal Price, string PriceText, int StockQuantity, bool IsActive, bool IsSuspended, bool IsArchived,
     string? Description, DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, Guid? ImageId);
 public record Inventory(int ActiveProducts, int InactiveProducts, PageResult<InventoryItem> Products, StoreDetails Store);
 public record StoreDetails(string? Description, string? BusinessEmail, string? BusinessPhone, Guid? LogoId, Guid? BannerId);

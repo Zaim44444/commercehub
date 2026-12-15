@@ -11,7 +11,7 @@ import { Editor, ImageEditor } from "./editor";
 
 type Product = {
   id: number; name: string; description: string | null; price: number; priceText: string; stockQuantity: number;
-  isActive: boolean; createdAtUtc: string; updatedAtUtc: string | null; imageId: string | null;
+  isActive: boolean; isSuspended: boolean; isArchived: boolean; createdAtUtc: string; updatedAtUtc: string | null; imageId: string | null;
 };
 
 export type Inventory = {
@@ -56,11 +56,14 @@ function Listing({ user, product: p }: { user: Account; product: Product }) {
       </TableCell>
       <TableCell>{p.priceText}</TableCell>
       <TableCell>{p.stockQuantity}</TableCell>
-      <TableCell><Status active={p.isActive} /></TableCell>
+      <TableCell>{p.isSuspended ? "Suspended" : p.isArchived ? "Archived" : <Status active={p.isActive} />}</TableCell>
       <TableCell>
         <ConfirmChange userId={user.id} name={p.name} change={{ kind: "product", productId: p.id, value: !p.isActive }}
-          label={p.isActive ? "Deactivate" : "Activate"}
+          label={p.isActive ? "Suspend" : p.isArchived ? "Restore and activate" : "Activate"}
           description={`Set “${p.name}” to ${p.isActive ? "inactive" : "active"} for ${user.fullName}? Stock stays the same.`} />
+        {!p.isActive && !p.isSuspended && <ConfirmChange userId={user.id} name={p.name}
+          label="Suspend" change={{ kind: "product", productId: p.id, value: false }}
+          description="Prevent the seller from restoring or editing this listing?" />}
       </TableCell>
     </TableRow>
   );

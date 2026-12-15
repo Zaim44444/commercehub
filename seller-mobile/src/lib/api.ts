@@ -1,4 +1,8 @@
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 export async function apiRequest<T>(
   path: string,
@@ -15,13 +19,16 @@ export async function apiRequest<T>(
   try {
     const headers = new Headers(options.headers);
 
-    if (options.body) {
+    if (options.body && !(options.body instanceof FormData)) {
       headers.set('Content-Type', 'application/json');
     }
 
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
+
+    console.log('API URL:', `${API_URL}${path}`);
+    console.log('Request method:', options.method || 'GET');
 
     const response = await fetch(`${API_URL}${path}`, {
       ...options,
@@ -40,7 +47,7 @@ export async function apiRequest<T>(
               .join('\n')
           : '';
     
-      throw new Error(
+      throw new ApiError(response.status,
         validationErrors ||
           body?.message ||
           body?.detail ||
@@ -51,6 +58,7 @@ export async function apiRequest<T>(
 
     return body as T;
   } catch (error) {
+    console.error('API request error:', error);
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error('Request timed out. Check your backend connection.');
     }

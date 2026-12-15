@@ -38,7 +38,19 @@ foreach (var (key, value) in settings) start.Environment[key.Replace(":", "__")]
 await db.GetService<IRelationalDatabaseCreator>().CreateAsync();
 try
 {
+    await db.Database.MigrateAsync("20261214081143_AddAdminUserManagement");
+    await db.Database.ExecuteSqlRawAsync("""
+        INSERT INTO Users (Id,FullName,Email,NormalizedEmail,EmailConfirmed,PhoneNumberConfirmed,TwoFactorEnabled,LockoutEnabled,AccessFailedCount)
+        VALUES ('legacy','Legacy','legacy@example.invalid','LEGACY@EXAMPLE.INVALID',0,0,0,0,0);
+        SET IDENTITY_INSERT Products ON;
+        INSERT INTO Products (Id,VendorId,Name,Price,IsActive) VALUES (-1,'legacy','Legacy listing',1,0);
+        SET IDENTITY_INSERT Products OFF;
+        """);
     await db.Database.MigrateAsync();
+    if (!await db.Products.AnyAsync(p => p.Id == -1 && p.IsSuspended && !p.IsActive && !p.IsArchived))
+        throw new Exception("Existing moderation was lost.");
+    await db.Products.Where(p => p.Id == -1).ExecuteDeleteAsync();
+    await db.Users.Where(u => u.Id == "legacy").ExecuteDeleteAsync();
     if ((await db.Database.GetPendingMigrationsAsync()).Any()) throw new Exception("Pending migration.");
     Console.WriteLine("PASS migration chain");
     var admin = new ApplicationUser { FullName = "Alice", Email = "alice@example.invalid" };
@@ -162,9 +174,10 @@ try
         var filtered = await Check(path + "?productSearch=Item&available=false");
         Assert(filtered.GetProperty("inventory").GetProperty("products").GetProperty("totalCount").GetInt32() == 1);
 
-        async Task Upload(string endpoint, byte[]? bytes, int expected)
+        async Task Upload(string endpoint, byte[]? bytes, int expected, int? productId = null)
         {
             using var body = new MultipartFormDataContent();
+            if (productId.HasValue) body.Add(new StringContent(productId.Value.ToString()), "productId");
             if (bytes == null) body.Add(new StringContent("true"), "remove");
             else
             {
@@ -215,6 +228,88 @@ try
         Assert((await Check(path)).GetProperty("history").GetArrayLength() > 0);
         Console.WriteLine("PASS audit, session revocation, seller access and mobile compatibility");
 
+        var other = new ApplicationUser { FullName = "Other seller", Email = "other@example.invalid",
+            UserName = "other@example.invalid", NormalizedUserName = "OTHER@EXAMPLE.INVALID", NormalizedEmail = "OTHER@EXAMPLE.INVALID" };
+        var password = Guid.NewGuid().ToString("N") + "Aa!1";
+        other.PasswordHash = new PasswordHasher<ApplicationUser>().HashPassword(other, password);
+        db.Users.Add(other);
+        db.UserRoles.Add(new IdentityUserRole<string> { UserId = other.Id,
+            RoleId = await db.Roles.Where(r => r.Name == "Vendor").Select(r => r.Id).SingleAsync() });
+        await db.SaveChangesAsync();
+        Login(other, "Vendor");
+        var dashboard = "/api/vendor/dashboard";
+        var sellerPath = "/api/vendor/products/1";
+        Login(admin, "Admin");
+        await Check(dashboard, 403);
+        Login(other, "Vendor");
+        Assert((await Check(dashboard)).GetProperty("total").GetInt32() == 0);
+        await Check(sellerPath, 404);
+        await Check(sellerPath, 404, edit);
+        await Check(sellerPath + "/status", 404, new { value = true });
+        await Check(sellerPath + "/stock", 404, new { quantity = 9 });
+        await Check(sellerPath + "/archive", 404, new { value = true });
+        await Upload("/api/vendor/images/product", png.ToArray(), 404, 1);
+        await Upload("/api/vendor/images/product", null, 404, 1);
+        await Check("/api/vendor/store", 200, new { storeName = "Other shop", userId = vendor.Id, sellingEnabled = false });
+        Assert((await db.VendorProfiles.AsNoTracking().SingleAsync(v => v.UserId == vendor.Id)).StoreName == "Shop");
+        Login(vendor, "Vendor");
+        await Check(sellerPath + "/status", 403, new { value = true });
+        await Check(sellerPath + "/stock", 403, new { quantity = 3 });
+        await Upload("/api/vendor/images/product", png.ToArray(), 403, 1);
+        Login(admin, "Admin");
+        await Check(path + "/products/1/status", 200, new { isActive = true, reason = "Listing issue" });
+        Login(vendor, "Vendor");
+        async Task<string?> Stamp() => (await Check(sellerPath)).GetProperty("updatedAtUtc").GetString();
+        var stamp = await Stamp();
+        await Check(sellerPath, 200, new { previousUpdate = stamp, product = new { name = "Item", price = 10, stockQuantity = 1 } });
+        await Check(sellerPath + "/stock", 409, new { previousUpdate = stamp, quantity = 2 });
+        await Check(sellerPath + "/stock", 400, new { quantity = -1 });
+        await Check(sellerPath + "/stock", 200, new { previousUpdate = await Stamp(), quantity = 2 });
+        Assert((await Check(dashboard)).GetProperty("low").GetInt32() == 2);
+        var productsUrl = "/api/vendor/products?";
+        await Check(productsUrl + "page=0", 400);
+        await Check(productsUrl + "sort=unknown", 400);
+        var pageTwo = await Check(productsUrl + "stock=low&sort=name&pageSize=1&page=2");
+        Assert(pageTwo.GetProperty("totalPages").GetInt32() == 2);
+        Assert(pageTwo.GetProperty("items")[0].GetProperty("name").GetString() == "Mobile");
+        var byStock = await Check(productsUrl + "sort=stock&pageSize=1");
+        Assert(byStock.GetProperty("items")[0].GetProperty("stockQuantity").GetInt32() == 1);
+        Assert((await Check(productsUrl + "stock=empty")).GetProperty("totalCount").GetInt32() == 0);
+        await Check(sellerPath + "/status", 200, new { previousUpdate = await Stamp(), value = false });
+        Assert((await Check(productsUrl + "status=inactive&search=tem")).GetProperty("totalCount").GetInt32() == 1);
+        Assert((await Check(productsUrl + "status=active&search=tem")).GetProperty("totalCount").GetInt32() == 0);
+        await Check(sellerPath + "/status", 200, new { previousUpdate = await Stamp(), value = true });
+        await Check(sellerPath + "/archive", 200, new { previousUpdate = await Stamp(), value = true });
+        Assert((await Check(dashboard)).GetProperty("total").GetInt32() == 1);
+        Assert((await Check(productsUrl + "status=archived")).GetProperty("items")[0].GetProperty("id").GetInt32() == 1);
+        await Check(sellerPath + "/archive", 200, new { previousUpdate = await Stamp(), value = false });
+        await Upload("/api/vendor/images/product", png.ToArray(), 200, 1);
+        var photo = (await Check(sellerPath)).GetProperty("imageId").GetString();
+        Login(other, "Vendor");
+        await Check("/api/vendor/images/" + photo, 404);
+        Login(vendor, "Vendor");
+        await Upload("/api/vendor/images/product", null, 200, 1);
+        await Check("/api/vendor/profile", 200, new { fullName = "Bob", phoneNumber = "+60123456780", isActive = false });
+        await Check("/api/vendor/store", 200, new { storeName = "Shop", businessPhone = "+60123456780" });
+        Login(admin, "Admin");
+        var changed = await Check(path);
+        Assert(changed.GetProperty("phoneNumber").GetString() == "+60123456780");
+        Assert(changed.GetProperty("inventory").GetProperty("store").GetProperty("businessPhone").GetString() == "+60123456780");
+        Login(other, "Vendor");
+        var replacement = Guid.NewGuid().ToString("N") + "Bb!2";
+        using var changedPassword = await client.PostAsJsonAsync("/api/vendor/password",
+            new { currentPassword = password, newPassword = replacement });
+        Assert(changedPassword.IsSuccessStatusCode);
+        await Check(dashboard, 401);
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { email = other.Email, password = replacement });
+        Assert(login.IsSuccessStatusCode);
+        await db.Entry(other).ReloadAsync();
+        Login(admin, "Admin");
+        await Check($"users/{other.Id}/status", 200, disable);
+        Login(other, "Vendor");
+        await Check(dashboard, 401);
+        Login(admin, "Admin");
+        Console.WriteLine("PASS seller isolation, dashboard, profile, store, images, product lifecycle and password change");
         if (args.Contains("--browser"))
         {
             var browser = new ProcessStartInfo("node")

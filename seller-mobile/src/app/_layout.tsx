@@ -46,6 +46,10 @@ function RootNavigator() {
 
       <Stack.Protected guard={isSeller}>
         <Stack.Screen name="(seller)" />
+        <Stack.Screen name="planned" />
+        <Stack.Screen name="inventory" />
+        <Stack.Screen name="account" />
+        <Stack.Screen name="product/[id]" />
         <Stack.Screen
           name="product-create"
           options={{

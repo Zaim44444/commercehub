@@ -1,178 +1,42 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { Text, View } from 'react-native';
+import { Action, Future, Photo, ProductRow, Screen, green, s } from '@/components/centre';
+import { useSeller, type Summary } from '@/lib/seller';
 
-import { BottomTabInset } from '@/constants/theme';
-
-const stats = [
-  { label: 'Sales today', value: 'RM 0.00' },
-  { label: 'New orders', value: '0' },
-  { label: 'Active products', value: '0' },
-  { label: 'To ship', value: '0' },
-];
-
-export default function SellerDashboardScreen() {
-  return (
-    <SafeAreaView
-      style={styles.container}
-      edges={['top', 'left', 'right']}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.content}>
-          <View style={styles.header}>
-            <Text style={styles.brand}>COMMERCEHUB SELLER</Text>
-            <Text style={styles.title}>Your store overview</Text>
-            <Text style={styles.subtitle}>
-              Keep track of your sales, products, and orders.
-            </Text>
-          </View>
-
-          <View style={styles.notice}>
-            <Text style={styles.noticeTitle}>Let’s get your store ready</Text>
-            <Text style={styles.noticeText}>
-              Your store activity will appear here once you start selling.
-            </Text>
-          </View>
-
-          <View style={styles.stats}>
-            {stats.map((stat) => (
-              <View key={stat.label} style={styles.statCard}>
-                <Text style={styles.statLabel}>{stat.label}</Text>
-                <Text style={styles.statValue}>{stat.value}</Text>
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Recent orders</Text>
-
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No orders yet</Text>
-              <Text style={styles.emptyDescription}>
-                New customer orders will appear here.
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.previewNote}>
-            Preview dashboard · Sample values
-          </Text>
+export default function Dashboard() {
+  const state = useSeller<Summary>('dashboard');
+  const d = state.data;
+  const peak = Math.max(1, ...d?.days.map(day => day.count) ?? []);
+  return <Screen title="Seller Centre" state={state} right={<Future title="Notifications" />}>
+    {d && <>
+      <View style={[s.card, { backgroundColor: '#123f36', padding: 20 }]}>
+        <View style={s.row}><Photo id={d.logoId} />
+          <View style={{ flex: 1 }}><Text style={{ color: '#cce7dc' }}>Welcome, {d.fullName}</Text>
+            <Text style={[s.heading, { color: 'white' }]}>{d.storeName || 'Set up your store'}</Text></View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
-  );
+        <Text style={{ color: '#fff', fontSize: 36, fontWeight: '800' }}>{d.total} <Text style={{ fontSize: 16 }}>products</Text></Text>
+        <Text style={{ color: '#cce7dc' }}>{d.active} active   ·   {d.inactive} inactive   ·   Excludes archives</Text>
+        {!d.sellingEnabled && <Text style={{ color: '#ffe1af' }}>Selling restricted by administrator</Text>}
+      </View>
+      <View style={s.row}>{[['Low stock', d.low], ['Out of stock', d.empty]].map(([title, value]) =>
+        <View key={title} style={[s.card, { flex: 1 }]}><Text style={s.muted}>{title}</Text><Text style={s.title}>{value}</Text></View>)}</View>
+      <View style={s.wrap}>
+        <Action icon="add" label="Add product" disabled={!d.sellingEnabled} onPress={() => router.push('/product-create')} />
+        <Action light label="Inventory" onPress={() => router.push('/inventory')} />
+        <Action light label="Edit store" onPress={() => router.push('/store')} />
+      </View>
+      <View style={s.card}><Text style={s.heading}>Products added</Text><Text style={s.muted}>Last 7 days · Malaysia time</Text>
+        <View style={[s.row, { alignItems: 'flex-end', gap: 4 }]}>
+          {d.days.map(day => <View key={day.date} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
+            <Text style={s.label}>{day.count}</Text>
+            <View style={{ backgroundColor: green, width: '62%', borderRadius: 6, height: 74 * day.count / peak }} />
+            <Text style={{ fontSize: 11, color: '#48645a' }}>{day.date.slice(8)}/{day.date.slice(5,7)}</Text>
+          </View>)}
+        </View>
+      </View>
+      <View style={s.card}><Text style={s.heading}>Recent products</Text>
+        {d.recent.length ? d.recent.map(item => <ProductRow key={item.id} item={item} />) : <Text style={s.muted}>Your catalog is empty.</Text>}
+      </View>
+    </>}
+  </Screen>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F7FB',
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: BottomTabInset + 24,
-  },
-  content: {
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
-    gap: 24,
-  },
-  header: {
-    gap: 8,
-  },
-  brand: {
-    color: '#2563EB',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-  title: {
-    color: '#111827',
-    fontSize: 28,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: '#64748B',
-    fontSize: 15,
-    lineHeight: 23,
-  },
-  notice: {
-    backgroundColor: '#EAF1FF',
-    borderRadius: 18,
-    padding: 20,
-    gap: 8,
-  },
-  noticeTitle: {
-    color: '#1E40AF',
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  noticeText: {
-    color: '#365687',
-    fontSize: 14,
-    lineHeight: 22,
-  },
-  stats: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCard: {
-    flexGrow: 1,
-    flexBasis: '45%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#E5EAF2',
-    gap: 12,
-  },
-  statLabel: {
-    color: '#64748B',
-    fontSize: 14,
-  },
-  statValue: {
-    color: '#111827',
-    fontSize: 25,
-    fontWeight: '800',
-  },
-  section: {
-    gap: 14,
-  },
-  sectionTitle: {
-    color: '#111827',
-    fontSize: 19,
-    fontWeight: '700',
-  },
-  emptyState: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    paddingHorizontal: 24,
-    paddingVertical: 40,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E5EAF2',
-    gap: 8,
-  },
-  emptyTitle: {
-    color: '#334155',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  emptyDescription: {
-    color: '#64748B',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 22,
-  },
-  previewNote: {
-    color: '#64748B',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-});

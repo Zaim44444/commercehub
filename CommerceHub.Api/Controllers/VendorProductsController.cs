@@ -1,117 +1,33 @@
 using System.ComponentModel.DataAnnotations;
-using System.IdentityModel.Tokens.Jwt;
 using CommerceHub.Api.Contracts.Products;
 using CommerceHub.Api.Data;
 using CommerceHub.Api.Models;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CommerceHub.Api.Controllers;
 
-[ApiController]
-[Authorize(Roles = "Vendor")]
 [Route("api/vendor/products")]
-public class VendorProductsController(
-    ApplicationDbContext db,
-    UserManager<ApplicationUser> userManager
-) : ControllerBase
+public class VendorProductsController(ApplicationDbContext context) : VendorControllerBase(context)
 {
-    public sealed record ProductResponse(
-        int Id,
-        string Name,
-        string? Description,
-        decimal Price,
-        int StockQuantity,
-        bool IsActive,
-        DateTime CreatedAtUtc,
-        DateTime? UpdatedAtUtc
-    );
-
-    // Read the identity from the validated token, then check current access.
-    private async Task<string?> GetCurrentVendorIdAsync()
+    private static void Apply(Product product, CreateProductRequest request)
     {
-        var userId = User.FindFirst(
-            JwtRegisteredClaimNames.Sub
-        )?.Value;
-
-        if (string.IsNullOrWhiteSpace(userId))
-        {
-            return null;
-        }
-
-        var user = await userManager.FindByIdAsync(userId);
-
-        if (
-            user is null
-            || !user.IsActive
-            || !await userManager.IsInRoleAsync(user, "Vendor")
-        )
-        {
-            return null;
-        }
-
-        return user.Id;
-    }
-
-    // Every product query is restricted to the current vendor.
-    private IQueryable<Product> ProductsFor(string vendorId)
-    {
-        return db.Products
-            .AsNoTracking()
-            .Where(product => product.VendorId == vendorId);
+        product.Name = request.Name.Trim();
+        product.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        product.Price = request.Price;
+        product.StockQuantity = request.StockQuantity;
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(
-        [FromBody] CreateProductRequest request,
-        CancellationToken cancellationToken
-    )
+    public async Task<IActionResult> Create(CreateProductRequest request, CancellationToken ct)
     {
-        var vendorId = await GetCurrentVendorIdAsync();
-
-        if (vendorId is null)
-        {
-            return Forbid();
-        }
-
-        if (await db.VendorProfiles.AnyAsync(v => v.UserId == vendorId && !v.SellingEnabled, cancellationToken))
-            return Forbid();
-
-        var product = new Product
-        {
-            VendorId = vendorId,
-            Name = request.Name.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description)
-                ? null
-                : request.Description.Trim(),
-            Price = request.Price,
-            StockQuantity = request.StockQuantity,
-            IsActive = true,
-            CreatedAtUtc = DateTime.UtcNow
-        };
-
-        db.Products.Add(product);
-
-        await db.SaveChangesAsync(cancellationToken);
-
-        var response = new ProductResponse(
-            product.Id,
-            product.Name,
-            product.Description,
-            product.Price,
-            product.StockQuantity,
-            product.IsActive,
-            product.CreatedAtUtc,
-            product.UpdatedAtUtc
-        );
-
-        return CreatedAtAction(
-            nameof(GetById),
-            new { id = product.Id },
-            response
-        );
+        if (await Restricted(ct)) return Blocked();
+        var product = new Product { VendorId = Owner, Name = request.Name };
+        Apply(product, request);
+        Db.Products.Add(product);
+        await Db.SaveChangesAsync(ct);
+        var result = await Owned.Where(p => p.Id == product.Id).Listings(Db).SingleAsync(ct);
+        return CreatedAtAction(nameof(GetById), new { id = product.Id }, result);
     }
 
     [HttpGet]
@@ -119,93 +35,75 @@ public class VendorProductsController(
         [FromQuery, Range(1, 1_000_000)] int page = 1,
         [FromQuery, Range(1, 100)] int pageSize = 20,
         [FromQuery, StringLength(100)] string? search = null,
-        CancellationToken cancellationToken = default
-    )
+        [FromQuery, AllowedValues("all", "active", "inactive", "archived")] string status = "all",
+        [FromQuery, AllowedValues("all", "low", "empty", "healthy")] string stock = "all",
+        [FromQuery, AllowedValues("newest", "name", "price", "stock")] string sort = "newest",
+        CancellationToken ct = default)
     {
-        var vendorId = await GetCurrentVendorIdAsync();
-
-        if (vendorId is null)
+        var query = Owned.AsNoTracking().Where(p => p.IsArchived == (status == "archived"));
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(p => p.Name.Contains(search.Trim()));
+        if (status is "active" or "inactive") query = query.Where(p => p.IsActive == (status == "active"));
+        query = stock switch
         {
-            return Forbid();
-        }
-
-        var query = ProductsFor(vendorId);
-
-        if (!string.IsNullOrWhiteSpace(search))
+            "low" => query.Where(p => p.StockQuantity > 0 && p.StockQuantity <= SellerQueries.LowStock),
+            "empty" => query.Where(p => p.StockQuantity == 0),
+            "healthy" => query.Where(p => p.StockQuantity > SellerQueries.LowStock),
+            _ => query
+        };
+        var total = await query.CountAsync(ct);
+        var ordered = sort switch
         {
-            var term = search.Trim();
-
-            query = query.Where(product =>
-                product.Name.Contains(term)
-            );
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
-
-        var items = await query
-            .OrderByDescending(product => product.CreatedAtUtc)
-            .ThenByDescending(product => product.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(product => new ProductResponse(
-                product.Id,
-                product.Name,
-                product.Description,
-                product.Price,
-                product.StockQuantity,
-                product.IsActive,
-                product.CreatedAtUtc,
-                product.UpdatedAtUtc
-            ))
-            .ToListAsync(cancellationToken);
-
-        return Ok(new
-        {
-            items,
-            page,
-            pageSize,
-            totalCount,
-            totalPages = (int)Math.Ceiling(
-                totalCount / (double)pageSize
-            )
-        });
+            "name" => query.OrderBy(p => p.Name),
+            "stock" => query.OrderBy(p => p.StockQuantity),
+            "price" => query.OrderBy(p => p.Price),
+            _ => query.OrderByDescending(p => p.CreatedAtUtc)
+        };
+        var items = await ordered.ThenByDescending(p => p.Id).Skip((page - 1) * pageSize)
+            .Take(pageSize).Listings(Db).ToListAsync(ct);
+        return Ok(new ListingPage(items, page, pageSize, total, (int)Math.Ceiling(total / (double)pageSize),
+            !await Restricted(ct)));
     }
 
     [HttpGet("{id:int}")]
-    public async Task<IActionResult> GetById(
-        int id,
-        CancellationToken cancellationToken
-    )
+    public async Task<IActionResult> GetById([Range(1, int.MaxValue)] int id, CancellationToken ct)
     {
-        var vendorId = await GetCurrentVendorIdAsync();
+        var item = await Owned.AsNoTracking().Where(p => p.Id == id).Listings(Db).SingleOrDefaultAsync(ct);
+        if (item == null) return NotFound();
+        return Ok(item);
+    }
 
-        if (vendorId is null)
+    [HttpPatch("{id:int}")]
+    public Task<IActionResult> Edit(int id, ListingChange request, CancellationToken ct) =>
+        Change(id, request.PreviousUpdate, p => Apply(p, request.Product), false, ct);
+
+    [HttpPatch("{id:int}/stock")]
+    public Task<IActionResult> Stock(int id, StockChange request, CancellationToken ct) =>
+        Change(id, request.PreviousUpdate, p => p.StockQuantity = request.Quantity!.Value, false, ct);
+
+    [HttpPatch("{id:int}/status")]
+    public Task<IActionResult> Status(int id, ListingState request, CancellationToken ct) =>
+        Change(id, request.PreviousUpdate, p => p.IsActive = request.Value!.Value, false, ct);
+
+    [HttpPatch("{id:int}/archive")]
+    public Task<IActionResult> Archive(int id, ListingState request, CancellationToken ct) =>
+        Change(id, request.PreviousUpdate, p =>
         {
-            return Forbid();
-        }
+            p.IsArchived = request.Value!.Value;
+            p.IsActive = false;
+        }, true, ct);
 
-        var product = await ProductsFor(vendorId)
-            .Where(product => product.Id == id)
-            .Select(product => new ProductResponse(
-                product.Id,
-                product.Name,
-                product.Description,
-                product.Price,
-                product.StockQuantity,
-                product.IsActive,
-                product.CreatedAtUtc,
-                product.UpdatedAtUtc
-            ))
-            .SingleOrDefaultAsync(cancellationToken);
-
-        if (product is null)
-        {
-            return NotFound(new
-            {
-                message = "Product was not found."
-            });
-        }
-
-        return Ok(product);
+    private async Task<IActionResult> Change(int id, DateTime? previous, Action<Product> apply,
+        bool allowArchived, CancellationToken ct)
+    {
+        if (id < 1) return BadRequest();
+        var item = await Owned.SingleOrDefaultAsync(p => p.Id == id, ct);
+        if (item == null) return NotFound();
+        if (item.IsSuspended || await Restricted(ct)) return Blocked();
+        if (item.IsArchived && !allowArchived) return Conflict(new { message = "Restore this product first." });
+        if (item.UpdatedAtUtc != previous) return Conflict(new { message = "Product changed. Refresh before editing." });
+        apply(item);
+        item.UpdatedAtUtc = DateTime.UtcNow;
+        await Db.SaveChangesAsync(ct);
+        return Ok(new { item.Id, item.UpdatedAtUtc });
     }
 }

@@ -1,10 +1,4 @@
-import SellerPlaceholder from '@/components/seller-placeholder';
-
-export default function OrdersScreen() {
-  return (
-    <SellerPlaceholder
-      title="Orders"
-      description="Manage incoming orders, packing, and shipping here."
-    />
-  );
+import Placeholder from '@/components/seller-placeholder';
+export default function Screen() {
+  return <Placeholder title="Orders" description="Coming soon" />;
 }

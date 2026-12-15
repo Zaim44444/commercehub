@@ -135,14 +135,9 @@ import {
   
       const remaining = Date.parse(session.expiresAtUtc) - Date.now();
   
-      if (remaining <= 0) {
-        void signOut();
-        return;
-      }
-  
       const timeout = setTimeout(() => {
         void signOut();
-      }, remaining);
+      }, Math.max(0, remaining));
   
       return () => clearTimeout(timeout);
     }, [session, signOut]);

@@ -18,6 +18,9 @@ public class Product
 
     public bool IsActive { get; set; } = true;
 
+    public bool IsSuspended { get; set; }
+    public bool IsArchived { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public DateTime? UpdatedAtUtc { get; set; }
