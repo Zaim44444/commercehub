@@ -6,7 +6,10 @@ namespace CommerceHub.Api.Contracts.Products;
 
 public record Listing(int Id, string Name, string? Description, decimal Price, string PriceText,
     int StockQuantity, bool IsActive, bool IsSuspended, bool IsArchived,
-    DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, Guid? ImageId);
+    DateTime CreatedAtUtc, DateTime? UpdatedAtUtc, Guid? ImageId)
+{
+    public Guid[]? ImageIds { get; init; }
+}
 
 public record DayCount(DateOnly Date, int Count);
 public record SellerSummary(string FullName, string? StoreName, Guid? LogoId, bool SellingEnabled,
@@ -22,7 +25,7 @@ public static class SellerQueries
             p.StockQuantity, p.IsActive, p.IsSuspended, p.IsArchived,
             p.CreatedAtUtc, p.UpdatedAtUtc,
             db.ManagedImages.Where(i => i.ProductId == p.Id && i.UserId == p.VendorId && i.Slot == "product")
-                .Select(i => (Guid?)i.Id).FirstOrDefault()));
+                .OrderBy(i => i.DisplayOrder).Select(i => (Guid?)i.Id).FirstOrDefault()));
 }
 
 

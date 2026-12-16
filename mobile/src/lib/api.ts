@@ -1,4 +1,10 @@
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
+export const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
 
 export async function apiRequest<T>(
   path: string,
@@ -10,6 +16,9 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener('abort', abort);
   const timeout = setTimeout(() => controller.abort(), 15000);
 
   try {
@@ -32,7 +41,7 @@ export async function apiRequest<T>(
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
-      throw new Error(
+      throw new ApiError(response.status,
         body?.message ??
           body?.detail ??
           body?.title ??
@@ -48,6 +57,7 @@ export async function apiRequest<T>(
 
     throw error;
   } finally {
+    options.signal?.removeEventListener('abort', abort);
     clearTimeout(timeout);
   }
 }

@@ -20,7 +20,13 @@ public static class ImageContent
 
         using var pixels = new SKBitmap(codec.Info.Width, codec.Info.Height);
         if (codec.GetPixels(pixels.Info, pixels.GetPixels()) != SKCodecResult.Success) return null;
-        using var encoded = pixels.Encode(format, 88);
-        return encoded?.Size <= 2 * 1024 * 1024 ? encoded.ToArray() : null;
+        // Keep accepting the original admin input dimensions, but cap stored resolution.
+        var scale = Math.Min(1d, 1280d / Math.Max(pixels.Width, pixels.Height));
+        using var resized = scale < 1 ? pixels.Resize(new SKImageInfo(
+            Math.Max(1, (int)(pixels.Width * scale)), Math.Max(1, (int)(pixels.Height * scale))),
+            new SKSamplingOptions(SKFilterMode.Linear)) : null;
+        if (scale < 1 && resized == null) return null;
+        using var encoded = (resized ?? pixels).Encode(format, 88);
+        return encoded?.Size <= Limit ? encoded.ToArray() : null;
     }
 }

@@ -32,6 +32,17 @@ jobs:
       - name: Build backend
         run: dotnet build --configuration Release --no-restore
 
+  integration:
+    name: API integration checks
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet run --project CommerceHub.Checks -c Release
+
   mobile:
     name: Mobile TypeScript check
     runs-on: ubuntu-latest
@@ -57,6 +68,12 @@ jobs:
 
       - name: Check TypeScript
         run: npx tsc --noEmit
+
+      - name: Customer session checks
+        run: node --test tests/session.test.mjs
+
+      - name: Lint customer app
+        run: npm run lint
 
   seller-mobile:
     name: Seller mobile TypeScript check

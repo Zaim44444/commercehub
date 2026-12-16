@@ -1,32 +1,24 @@
-import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
+import { Tabs } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { Colors } from '@/constants/theme';
+const tabs = [
+  ['index', 'Home', 'home-outline'],
+  ['explore', 'Explore', 'compass-outline'],
+  ['cart', 'Cart', 'bag-handle-outline'],
+  ['orders', 'Orders', 'receipt-outline'],
+  ['profile', 'Profile', 'person-circle-outline'],
+] as const;
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-
-  return (
-    <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="explore">
-        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-    </NativeTabs>
-  );
+  return <Tabs screenOptions={{
+    headerShown: false, tabBarActiveTintColor: '#116553', tabBarInactiveTintColor: '#647572',
+    tabBarStyle: { backgroundColor: '#fff', borderTopColor: '#dde7e4' },
+    tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+  }}>
+    {tabs.map(([name, title, icon]) => (
+      <Tabs.Screen key={name} name={name} options={{ title,
+        tabBarIcon: ({ color, size }) => <Ionicons name={icon} size={size} color={typeof color === 'string' ? color : '#116553'} />,
+      }} />
+    ))}
+  </Tabs>;
 }

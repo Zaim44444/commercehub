@@ -1,5 +1,4 @@
 import Link from "next/link";
-import Image from "next/image";
 import { Store } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Pagination, Status, type Account, type PageResult } from "../shared";
 import { ConfirmChange } from "../user-status-button";
-import { Editor, ImageEditor } from "./editor";
+import { Editor, ImageEditor, ManagedPhoto } from "./editor";
 
 type Product = {
   id: number; name: string; description: string | null; price: number; priceText: string; stockQuantity: number;
@@ -29,8 +28,7 @@ function Listing({ user, product: p }: { user: Account; product: Product }) {
     <TableRow>
       <TableCell className="min-w-48 max-w-80 wrap-anywhere whitespace-normal">
         <div className="flex items-center gap-2">
-          {p.imageId && <Image unoptimized src={"/dashboard/images/" + p.imageId} width={40} height={40}
-            className="size-10 rounded-lg object-cover" alt="" />}
+          <ManagedPhoto thumbnail source={p.imageId && "/dashboard/images/" + p.imageId} alt={p.name} />
           <span className="font-medium">{p.name}</span>
         </div>
         <details className="mt-2">
@@ -50,6 +48,7 @@ function Listing({ user, product: p }: { user: Account; product: Product }) {
                 <option>Inventory correction</option><option>Listing issue</option><option>Policy violation</option>
               </select></label>
             </Editor>
+            <p className="text-sm text-muted-foreground">Primary image only. Removing it promotes the next image.</p>
             <ImageEditor id={user.id} slot="product" image={p.imageId} productId={p.id} />
           </div>
         </details>

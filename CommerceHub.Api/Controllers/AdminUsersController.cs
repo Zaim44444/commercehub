@@ -101,7 +101,7 @@ public class AdminUsersController(
                 .Select(p => new InventoryItem(p.Id, p.Name, p.Price,
                     p.Price.ToString("F2", System.Globalization.CultureInfo.InvariantCulture),
                     p.StockQuantity, p.IsActive, p.IsSuspended, p.IsArchived, p.Description, p.CreatedAtUtc, p.UpdatedAtUtc,
-                    Db.ManagedImages.Where(i => i.ProductId == p.Id && i.UserId == user.Id)
+                    Db.ManagedImages.Where(i => i.ProductId == p.Id && i.UserId == user.Id).OrderBy(i => i.DisplayOrder)
                         .Select(i => (Guid?)i.Id).FirstOrDefault()))
                 .ToListAsync(ct);
 

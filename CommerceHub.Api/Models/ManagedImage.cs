@@ -8,5 +8,9 @@ public class ManagedImage
     public required string UserId { get; set; }
     public int? ProductId { get; set; }
     [MaxLength(12)] public required string Slot { get; set; }
-    public required byte[] Content { get; set; }
+    public int DisplayOrder { get; set; }
+    public byte[]? Content { get; set; }
+    [MaxLength(96)] public string? RelativePath { get; set; }
+    [MaxLength(16)] public string? ContentType { get; set; }
+    public int? SizeBytes { get; set; }
 }

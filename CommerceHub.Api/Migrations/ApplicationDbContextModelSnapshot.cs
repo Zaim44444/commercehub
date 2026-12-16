@@ -173,10 +173,23 @@ namespace CommerceHub.Api.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<byte[]>("Content")
-                        .IsRequired()
                         .HasColumnType("varbinary(max)");
 
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RelativePath")
+                        .HasMaxLength(96)
+                        .HasColumnType("nvarchar(96)");
+
+                    b.Property<int?>("SizeBytes")
                         .HasColumnType("int");
 
                     b.Property<string>("Slot")
@@ -190,12 +203,18 @@ namespace CommerceHub.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProductId");
+                    b.HasIndex("ProductId", "DisplayOrder")
+                        .IsUnique()
+                        .HasFilter("[ProductId] IS NOT NULL");
 
-                    b.HasIndex("UserId", "Slot", "ProductId")
-                        .IsUnique();
+                    b.HasIndex("UserId", "Slot")
+                        .IsUnique()
+                        .HasFilter("[ProductId] IS NULL");
 
-                    b.ToTable("ManagedImages");
+                    b.ToTable("ManagedImages", t =>
+                        {
+                            t.HasCheckConstraint("CK_ImageSlotOrder", "([ProductId] IS NULL AND [Slot] <> 'product' AND [DisplayOrder] = 0) OR ([ProductId] IS NOT NULL AND [Slot] = 'product' AND [DisplayOrder] BETWEEN 0 AND 4)");
+                        });
                 });
 
             modelBuilder.Entity("CommerceHub.Api.Models.Product", b =>

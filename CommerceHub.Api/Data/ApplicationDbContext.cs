@@ -126,7 +126,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .OnDelete(DeleteBehavior.NoAction);
             entity.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId)
                 .OnDelete(DeleteBehavior.NoAction);
-            entity.HasIndex(x => new { x.UserId, x.Slot, x.ProductId }).IsUnique().HasFilter(null);
+            entity.HasIndex(x => new { x.UserId, x.Slot }).IsUnique().HasFilter("[ProductId] IS NULL");
+            entity.HasIndex(x => new { x.ProductId, x.DisplayOrder }).IsUnique().HasFilter("[ProductId] IS NOT NULL");
+            entity.ToTable(t => t.HasCheckConstraint("CK_ImageSlotOrder",
+                "([ProductId] IS NULL AND [Slot] <> 'product' AND [DisplayOrder] = 0) OR " +
+                "([ProductId] IS NOT NULL AND [Slot] = 'product' AND [DisplayOrder] BETWEEN 0 AND 4)"));
         });
 
         builder.Entity<Product>(entity =>

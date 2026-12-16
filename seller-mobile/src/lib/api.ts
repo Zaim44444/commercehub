@@ -1,3 +1,5 @@
+import { fetch as expoFetch } from 'expo/fetch';
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -30,7 +32,8 @@ export async function apiRequest<T>(
     console.log('API URL:', `${API_URL}${path}`);
     console.log('Request method:', options.method || 'GET');
 
-    const response = await fetch(`${API_URL}${path}`, {
+    const request = options.body instanceof FormData ? expoFetch : fetch;
+    const response = await request(`${API_URL}${path}`, {
       ...options,
       headers,
       signal: controller.signal,

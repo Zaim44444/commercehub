@@ -19,6 +19,10 @@ var connectionString = builder.Configuration
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 
+builder.Services.AddSingleton<IImageStorage, LocalImageStorage>();
+builder.Services.AddScoped<ManagedImages>();
+builder.Services.AddHostedService<ImageCleanup>();
+
 builder.Services
     .AddIdentityCore<ApplicationUser>(options =>
     {

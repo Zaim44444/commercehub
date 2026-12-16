@@ -90,7 +90,10 @@ async function main() {
     await page.locator('img[alt="avatar preview"][src^="blob:"]').waitFor();
     await page.getByRole("button", {name: "Upload image"}).first().click();
     await page.getByRole("button", {name: "Confirm", exact: true}).click();
-    await page.waitForFunction(() => document.querySelector('img[alt="avatar preview"][src^="/dashboard/images/"]')?.naturalWidth === 8);
+    await page.waitForFunction(() => {
+      const avatar = document.querySelector('img[alt="avatar preview"]');
+      return avatar?.src.startsWith(location.origin + "/dashboard/images/") && avatar.naturalWidth === 8;
+    });
     await page.getByRole("button", {name: "Remove image"}).first().click();
     await page.getByRole("button", {name: "Confirm", exact: true}).click();
     await page.locator('img[alt="avatar preview"]').waitFor({state: "detached"});
@@ -108,6 +111,18 @@ async function main() {
     await page.getByLabel("Product name", { exact: true }).first().fill("Item");
     await page.getByRole("button", {name: "Filter", exact: true}).click();
     await visible("Item");
+    const listing = page.getByRole("table", { name: "Vendor inventory" });
+    const thumbnail = listing.locator('img[alt="Item"]');
+    await thumbnail.waitFor();
+    await listing.getByText("View and edit", { exact: true }).click();
+    const preview = listing.locator('img[alt="product preview"]');
+    await preview.waitFor();
+    await preview.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => ['Item', 'product preview'].every(alt =>
+      document.querySelector('img[alt="' + alt + '"]')?.naturalWidth === 5));
+    assert.equal(await thumbnail.evaluate(img => img.src), await preview.evaluate(img => img.src));
+    await listing.getByText("View and edit", { exact: true }).click();
+    console.log("PASS authenticated product thumbnail and moderation preview");
     await fits();
     await page.getByRole("tab", { name: "Customer" }).click();
     await page.getByText(/Account registered on/).waitFor();

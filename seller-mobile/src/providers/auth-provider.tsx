@@ -8,6 +8,7 @@ import {
   } from 'react';
   import { Platform } from 'react-native';
   import * as SecureStore from 'expo-secure-store';
+  import { uuid } from 'expo';
   
   import { apiRequest } from '@/lib/api';
   
@@ -19,6 +20,7 @@ import {
   };
   
   type StoredSession = {
+    imageScope: string;
     accessToken: string;
     expiresAtUtc: string;
   };
@@ -48,6 +50,7 @@ import {
         STORAGE_KEY,
         JSON.stringify({
           accessToken: session.accessToken,
+          imageScope: session.imageScope,
           expiresAtUtc: session.expiresAtUtc,
         }),
       );
@@ -110,6 +113,10 @@ import {
           }
           
           if (!cancelled) {
+            if (!stored.imageScope) {
+              stored.imageScope = uuid.v4();
+              await saveSession(stored);
+            }
             setSession({ ...stored, user });
           }
         } catch {
@@ -145,7 +152,7 @@ import {
     async function signIn(email: string, password: string) {
     setError('');
 
-    const result = await apiRequest<Session>('/api/auth/login', {
+    const result = await apiRequest<Omit<Session, 'imageScope'>>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({
         email: email.trim(),
@@ -165,8 +172,9 @@ import {
         throw new Error('The server returned an invalid session. Please try again.');
     }
 
-    await saveSession(result);
-    setSession(result);
+    const authenticated = { ...result, imageScope: uuid.v4() };
+    await saveSession(authenticated);
+    setSession(authenticated);
     }
   
     return (

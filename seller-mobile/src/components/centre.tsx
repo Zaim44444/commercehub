@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps, ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/providers/auth-provider';
 import { API_URL } from '@/lib/api';
@@ -55,12 +55,25 @@ export function Screen({ title, children, state, back, right }: {
     </KeyboardAvoidingView>
   </SafeAreaView>;
 }
-export function Photo({ id, wide }: { id?: string | null; wide?: boolean }) {
+export function Photo({ id, wide, size }: { id?: string | null; wide?: boolean; size?: number }) {
   const { session } = useAuth();
-  const style = { width: wide ? '100%' as const : 56, height: wide ? 170 : 56, borderRadius: 14, backgroundColor: '#e4efec' };
-  return id && session ? <Image cachePolicy="none" style={style} source={{
-    uri: API_URL + '/api/vendor/images/' + id, headers: { Authorization: 'Bearer ' + session.accessToken },
-  }} /> : <View style={[style, { alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="image-outline" size={26} color={green} /></View>;
+  const [failed, setFailed] = useState('');
+  const [loaded, setLoaded] = useState('');
+  const uri = API_URL + '/api/vendor/images/' + id;
+  const cacheKey = session && id ? session.imageScope + ':' + uri : '';
+  const style = { width: wide ? '100%' as const : size ?? 56, height: wide ? 170 : size ?? 56, borderRadius: 14, backgroundColor: '#e4efec' };
+  return <View style={[style, { alignItems: 'center', justifyContent: 'center' }]}>
+    {id && session && cacheKey !== failed ? <>
+      <Image key={cacheKey} recyclingKey={cacheKey} cachePolicy="memory-disk" style={style}
+        contentFit={wide || size ? 'contain' : 'cover'}
+        onLoad={({ cacheType }) => {
+          if (__DEV__ && process.env.EXPO_PUBLIC_IMAGE_CACHE_DEBUG === '1') console.debug('Seller image cache', cacheType);
+          setLoaded(cacheKey);
+        }} onError={() => setFailed(cacheKey)}
+        source={{ uri, cacheKey, headers: { Authorization: 'Bearer ' + session.accessToken } }} />
+      {loaded !== cacheKey && <ActivityIndicator style={StyleSheet.absoluteFill} color={green} />}
+    </> : <Ionicons name="image-outline" size={26} color={green} />}
+  </View>;
 }
 export function ProductRow({ item }: { item: Product }) {
   return <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/product/[id]', params: { id: item.id } })}

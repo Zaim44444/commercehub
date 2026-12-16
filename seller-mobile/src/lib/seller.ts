@@ -7,7 +7,7 @@ import { apiRequest, ApiError } from './api';
 export type Product = {
   id: number; name: string; description: string | null; priceText: string; stockQuantity: number;
   isActive: boolean; isSuspended: boolean; isArchived: boolean;
-  createdAtUtc: string; updatedAtUtc: string | null; imageId: string | null;
+  createdAtUtc: string; updatedAtUtc: string | null; imageId: string | null; imageIds?: string[];
 };
 export type Summary = {
   fullName: string; storeName: string | null; logoId: string | null; sellingEnabled: boolean;
@@ -46,23 +46,27 @@ export function useSeller<T>(path: string) {
   return { data: result?.path === path ? result.data : undefined, refresh, loading, error };
 }
 
+type Write = <T>(path: string, body: object, method: string) => Promise<T>;
+
 export function useSave() {
   const { session, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState('');
-  function save(path: string, body: object, question: string, done: (value: { id: number }) => void, method = 'PATCH') {
+  function confirmSave(question: string, task: (write: Write) => Promise<void>) {
+    if (lock.current || !session) return;
+    const token = session.accessToken;
+    lock.current = true;
+    const write: Write = (path, body, method) => apiRequest('/api/vendor/' + path, {
+      method, body: body instanceof FormData ? body : JSON.stringify(body),
+    }, token);
+    function cancel() { lock.current = false; }
     async function run() {
-      if (lock.current || !session) return;
-      lock.current = true;
       setBusy(true);
       setMessage('');
       try {
-        const result = await apiRequest<{ id: number }>('/api/vendor/' + path, {
-          method, body: body instanceof FormData ? body : JSON.stringify(body),
-        }, session.accessToken);
+        await task(write);
         setMessage('Saved successfully.');
-        done(result);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) await signOut();
         setMessage(e instanceof Error ? e.message : 'Unable to save.');
@@ -73,11 +77,18 @@ export function useSave() {
     }
     if (Platform.OS === 'web') {
       if (window.confirm(question)) void run();
+      else cancel();
     } else Alert.alert('Confirm changes', question, [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: () => void run() },
+      { text: 'Cancel', style: 'cancel', onPress: cancel }, { text: 'Confirm', onPress: () => void run() },
     ]);
   }
-  return { save, busy, message, setMessage };
+  function save(path: string, body: object, question: string, done: (value: { id: number }) => void, method = 'PATCH') {
+    confirmSave(question, async write => {
+      const result = await write<{ id: number }>(path, body, method);
+      await done(result);
+    });
+  }
+  return { save, confirmSave, busy, message, setMessage };
 }
 
 

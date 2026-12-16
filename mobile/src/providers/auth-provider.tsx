@@ -9,7 +9,8 @@ import {
   import { Platform } from 'react-native';
   import * as SecureStore from 'expo-secure-store';
   
-  import { apiRequest } from '@/lib/api';
+  import { apiRequest, ApiError } from '@/lib/api';
+  import { customerSession, restoreCustomer, logout } from '@/lib/session';
   
   type User = {
     id: string;
@@ -62,10 +63,8 @@ import {
     const [error, setError] = useState('');
   
     const signOut = useCallback(async () => {
-      setSession(null);
-  
       try {
-        await saveSession(null);
+        await logout(setSession, saveSession);
       } catch {
         setError('Signed out, but saved session cleanup failed.');
       }
@@ -81,29 +80,18 @@ import {
           const saved = await SecureStore.getItemAsync(STORAGE_KEY);
           if (!saved) return;
   
-          const stored = JSON.parse(saved) as StoredSession;
-          const expiresAt = Date.parse(stored.expiresAtUtc);
-  
-          if (
-            !stored.accessToken ||
-            !Number.isFinite(expiresAt) ||
-            expiresAt <= Date.now()
-          ) {
-            await saveSession(null);
-            return;
-          }
-  
-          const user = await apiRequest<User>(
-            '/api/auth/me',
-            {},
-            stored.accessToken,
-          );
+          const restored = await restoreCustomer(saved, token => apiRequest<User>('/api/auth/me', {}, token));
   
           if (!cancelled) {
-            setSession({ ...stored, user });
+            if (!restored) await signOut();
+            else setSession(restored);
           }
-        } catch {
+        } catch (err) {
           if (!cancelled) {
+            if (err instanceof SyntaxError || (err instanceof ApiError && [401, 403].includes(err.status))) {
+              await signOut();
+              return;
+            }
             setError(
               'Could not restore your session. Check your connection and sign in again.',
             );
@@ -118,21 +106,16 @@ import {
       return () => {
         cancelled = true;
       };
-    }, []);
+    }, [signOut]);
   
     useEffect(() => {
       if (!session) return;
   
       const remaining = Date.parse(session.expiresAtUtc) - Date.now();
   
-      if (remaining <= 0) {
-        void signOut();
-        return;
-      }
-  
       const timeout = setTimeout(() => {
         void signOut();
-      }, remaining);
+      }, Math.max(0, remaining));
   
       return () => clearTimeout(timeout);
     }, [session, signOut]);
@@ -148,6 +131,7 @@ import {
         }),
       });
   
+      if (!customerSession(result, result.user)) throw new Error('Please use an active customer account.');
       await saveSession(result);
       setSession(result);
     }

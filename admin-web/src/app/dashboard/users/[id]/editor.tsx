@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { ImageOff } from "lucide-react";
 import { useState, useTransition, useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,20 @@ export function Editor({ id, kind, label, description, children, done }: {
   );
 }
 
+export function ManagedPhoto({ source, alt, thumbnail = false }: {
+  source: string | null; alt: string; thumbnail?: boolean;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const size = thumbnail ? "size-10 shrink-0" : "h-28 w-full";
+  if (!source || source === failed) return (
+    <span className={size + " grid place-items-center rounded-lg bg-muted text-muted-foreground"}
+      role="img" aria-label="Image unavailable"><ImageOff size={18} /></span>
+  );
+  return <Image unoptimized width={thumbnail ? 40 : 300} height={thumbnail ? 40 : 120}
+    src={source} alt={alt} onError={() => setFailed(source)}
+    className={size + " rounded-lg bg-muted object-contain"} />;
+}
+
 export function ImageEditor({ id, slot, image, productId }: {
   id: string; slot: "avatar" | "logo" | "banner" | "product"; image: string | null; productId?: number;
 }) {
@@ -79,7 +94,7 @@ export function ImageEditor({ id, slot, image, productId }: {
   return (
     <div className="min-w-0 space-y-2 rounded-lg border p-3">
       <p className="font-medium capitalize">{slot} image</p>
-      {source && <Image unoptimized width={300} height={120} src={source} alt={slot + " preview"} className="h-28 w-full rounded-lg bg-muted object-contain" />}
+      {(source || productId) && <ManagedPhoto source={source} alt={slot + " preview"} />}
       <Editor key={image} id={id} kind={slot} label={image ? "Replace image" : "Upload image"}
         description={`Save the selected ${slot} image?`} done={completed}>
         {target}

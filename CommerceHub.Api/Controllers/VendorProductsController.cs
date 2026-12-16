@@ -69,7 +69,9 @@ public class VendorProductsController(ApplicationDbContext context) : VendorCont
     {
         var item = await Owned.AsNoTracking().Where(p => p.Id == id).Listings(Db).SingleOrDefaultAsync(ct);
         if (item == null) return NotFound();
-        return Ok(item);
+        var ids = await Db.ManagedImages.Where(i => i.ProductId == id && i.UserId == Owner)
+            .OrderBy(i => i.DisplayOrder).Select(i => i.Id).ToArrayAsync(ct);
+        return Ok(item with { ImageIds = ids });
     }
 
     [HttpPatch("{id:int}")]
